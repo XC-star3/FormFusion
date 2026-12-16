@@ -1,0 +1,13 @@
+# FormFusion 更新记录
+
+## 项目命名与文档 · 2026-12-16
+
+Fusion Design MCP 更名为 **FormFusion**，以 Autodesk Fusion 为主设计环境，支持[跨软件协作](README.md#跨软件协作)。[FormWeave（形织）](docs/roadmap.md#formweave) 保留为多种 CAD 均可主导设计的通用项目构想。中英文说明统一到 [README](README.md)，现有工具名、Skill 标识和配置路径保持兼容。
+
+## 0.2.0 · 2026-12-16
+
+新增七个桌面数据工具，覆盖 Hub、项目、目录、文件与版本查询、本地 STEP/STP/F3D 导入和显式保存。新增桌面项目 ID 核对、目录分页、保存目标检查、只读实机测试及 Skill 数据指南。更新中文 README、英文说明和插件版本诊断。Fusion Data MCP 仍为可选连接。
+
+## 0.1.0 · 2026-12-15
+
+Initial Windows implementation of the local MCP service, native adapter, Python Bridge, portable engineering Skill, task examples, client configuration and validation scripts.

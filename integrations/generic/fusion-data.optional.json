@@ -1,0 +1,7 @@
+{
+  "mcpServers": {
+    "fusion-data": {
+      "url": "https://developer.api.autodesk.com/fusion/mcp"
+    }
+  }
+}

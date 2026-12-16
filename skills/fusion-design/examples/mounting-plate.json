@@ -1,0 +1,27 @@
+{
+  "version": "1.0",
+  "name": "MountingPlate",
+  "units": "mm",
+  "parameters": {
+    "plate_length": 120,
+    "plate_width": 80,
+    "plate_thickness": 8,
+    "hole_diameter": 6,
+    "hole_margin": 10,
+    "corner_radius": 5,
+    "hole_spacing_x": "plate_length - 2 * hole_margin",
+    "hole_spacing_y": "plate_width - 2 * hole_margin"
+  },
+  "steps": [
+    {
+      "id": "base",
+      "operation": "create_plate",
+      "length": "$plate_length",
+      "width": "$plate_width",
+      "thickness": "$plate_thickness",
+      "hole_diameter": "$hole_diameter",
+      "hole_margin": "$hole_margin",
+      "corner_radius": "$corner_radius"
+    }
+  ]
+}

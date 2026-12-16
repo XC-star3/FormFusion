@@ -1,0 +1,67 @@
+{
+  "version": "1.0",
+  "units": "mm",
+  "name": "flange",
+  "steps": [
+    {
+      "id": "profile",
+      "operation": "sketch.create",
+      "name": "Profile"
+    },
+    {
+      "id": "outer",
+      "operation": "sketch_geometry.circle",
+      "sketch": "Profile",
+      "center": [
+        0,
+        0
+      ],
+      "radius": 40
+    },
+    {
+      "id": "body",
+      "operation": "feature.extrude",
+      "distance": 8,
+      "sketch": "Profile"
+    },
+    {
+      "id": "datum",
+      "operation": "construction.plane",
+      "plane": "XY",
+      "distance": 8
+    },
+    {
+      "operation": "sketch.create",
+      "name": "Bolt",
+      "plane": "@datum.token"
+    },
+    {
+      "id": "center",
+      "operation": "sketch_geometry.point",
+      "sketch": "Bolt",
+      "point": [
+        30,
+        0
+      ]
+    },
+    {
+      "id": "drill",
+      "operation": "hole.through",
+      "points": [
+        "@center.entities.0.token"
+      ],
+      "diameter": 6,
+      "participants": [
+        "@body.bodies.0.token"
+      ]
+    },
+    {
+      "operation": "pattern.circular",
+      "entities": [
+        "@drill.token"
+      ],
+      "axis": "Z",
+      "count": 6
+    }
+  ]
+}

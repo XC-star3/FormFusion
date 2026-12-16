@@ -1,0 +1,215 @@
+{
+  "document": [
+    "list",
+    "new",
+    "activate",
+    "open",
+    "save"
+  ],
+  "inspect": [
+    "summary",
+    "bodies",
+    "selection"
+  ],
+  "history": [
+    "list",
+    "undo",
+    "redo"
+  ],
+  "parameters": [
+    "list",
+    "get",
+    "set",
+    "create",
+    "update"
+  ],
+  "sketch": [
+    "list",
+    "create",
+    "describe"
+  ],
+  "sketch_geometry": [
+    "point",
+    "line",
+    "rectangle",
+    "circle",
+    "arc",
+    "spline",
+    "slot",
+    "polygon"
+  ],
+  "constraints": [
+    "coincident",
+    "horizontal",
+    "vertical",
+    "parallel",
+    "perpendicular",
+    "tangent",
+    "concentric",
+    "equal",
+    "midpoint",
+    "symmetric",
+    "collinear",
+    "fixed",
+    "smooth"
+  ],
+  "dimensions": [
+    "distance",
+    "angle",
+    "radius",
+    "diameter"
+  ],
+  "construction": [
+    "plane",
+    "axis",
+    "point"
+  ],
+  "feature": [
+    "extrude",
+    "revolve",
+    "loft",
+    "sweep",
+    "pipe"
+  ],
+  "modify": [
+    "fillet",
+    "chamfer",
+    "shell",
+    "draft",
+    "thicken",
+    "delete"
+  ],
+  "hole": [
+    "through",
+    "blind",
+    "counterbore",
+    "countersink"
+  ],
+  "thread": [
+    "create"
+  ],
+  "boolean": [
+    "join",
+    "cut",
+    "intersect"
+  ],
+  "pattern": [
+    "mirror",
+    "circular",
+    "rectangular"
+  ],
+  "transform": [
+    "copy",
+    "scale",
+    "move",
+    "rotate"
+  ],
+  "split": [
+    "body",
+    "face"
+  ],
+  "component": [
+    "list",
+    "create",
+    "instance",
+    "rename"
+  ],
+  "occurrence": [
+    "get",
+    "ground",
+    "position"
+  ],
+  "joint": [
+    "list",
+    "create",
+    "update"
+  ],
+  "motion": [
+    "get",
+    "limits",
+    "set"
+  ],
+  "interference": [
+    "check"
+  ],
+  "measure": [
+    "distance",
+    "angle",
+    "length",
+    "area",
+    "volume"
+  ],
+  "geometry": [
+    "select",
+    "faces",
+    "edges",
+    "vertices"
+  ],
+  "properties": [
+    "get"
+  ],
+  "validate": [
+    "check"
+  ],
+  "analyze": [
+    "summary"
+  ],
+  "appearance": [
+    "libraries",
+    "material",
+    "appearance",
+    "color"
+  ],
+  "view": [
+    "iso",
+    "front",
+    "top",
+    "left",
+    "right",
+    "back",
+    "bottom",
+    "fit",
+    "focus",
+    "highlight"
+  ],
+  "capture": [
+    "get"
+  ],
+  "export": [
+    "step",
+    "stl",
+    "3mf",
+    "f3d",
+    "dxf"
+  ],
+  "hubs": [
+    "list",
+    "get"
+  ],
+  "projects": [
+    "list",
+    "search",
+    "get"
+  ],
+  "folders": [
+    "list",
+    "get"
+  ],
+  "files": [
+    "list",
+    "search",
+    "get",
+    "open"
+  ],
+  "versions": [
+    "list",
+    "get"
+  ],
+  "import": [
+    "new"
+  ],
+  "save": [
+    "save",
+    "save_as"
+  ]
+}

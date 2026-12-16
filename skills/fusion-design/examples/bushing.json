@@ -1,0 +1,51 @@
+{
+  "version": "1.0",
+  "units": "mm",
+  "name": "bushing",
+  "steps": [
+    {
+      "id": "profile",
+      "operation": "sketch.create",
+      "name": "Profile"
+    },
+    {
+      "id": "outer",
+      "operation": "sketch_geometry.circle",
+      "sketch": "Profile",
+      "center": [
+        0,
+        0
+      ],
+      "radius": 15
+    },
+    {
+      "id": "body",
+      "operation": "feature.extrude",
+      "distance": 25,
+      "sketch": "Profile"
+    },
+    {
+      "operation": "sketch.create",
+      "name": "Bore"
+    },
+    {
+      "id": "bore",
+      "operation": "sketch_geometry.circle",
+      "sketch": "Bore",
+      "center": [
+        0,
+        0
+      ],
+      "radius": 8
+    },
+    {
+      "operation": "feature.extrude",
+      "operation_type": "cut",
+      "sketch": "Bore",
+      "distance": 25,
+      "participants": [
+        "@body.bodies.0.token"
+      ]
+    }
+  ]
+}

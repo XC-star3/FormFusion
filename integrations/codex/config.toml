@@ -1,0 +1,3 @@
+[mcp_servers.fusion]
+command = "<ABSOLUTE_VENV_PYTHON>"
+args = ["-m", "fusion_mcp"]

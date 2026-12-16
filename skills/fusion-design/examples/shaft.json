@@ -1,0 +1,89 @@
+{
+  "version": "1.0",
+  "units": "mm",
+  "name": "shaft",
+  "steps": [
+    {
+      "id": "profile",
+      "operation": "sketch.create",
+      "name": "Profile"
+    },
+    {
+      "operation": "sketch_geometry.line",
+      "sketch": "Profile",
+      "start": [
+        0,
+        0
+      ],
+      "end": [
+        0,
+        10
+      ]
+    },
+    {
+      "operation": "sketch_geometry.line",
+      "sketch": "Profile",
+      "start": [
+        0,
+        10
+      ],
+      "end": [
+        20,
+        10
+      ]
+    },
+    {
+      "operation": "sketch_geometry.line",
+      "sketch": "Profile",
+      "start": [
+        20,
+        10
+      ],
+      "end": [
+        20,
+        6
+      ]
+    },
+    {
+      "operation": "sketch_geometry.line",
+      "sketch": "Profile",
+      "start": [
+        20,
+        6
+      ],
+      "end": [
+        55,
+        6
+      ]
+    },
+    {
+      "operation": "sketch_geometry.line",
+      "sketch": "Profile",
+      "start": [
+        55,
+        6
+      ],
+      "end": [
+        55,
+        0
+      ]
+    },
+    {
+      "operation": "sketch_geometry.line",
+      "sketch": "Profile",
+      "start": [
+        55,
+        0
+      ],
+      "end": [
+        0,
+        0
+      ]
+    },
+    {
+      "operation": "feature.revolve",
+      "sketch": "Profile",
+      "axis": "X"
+    }
+  ]
+}

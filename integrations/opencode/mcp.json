@@ -1,0 +1,13 @@
+{
+  "mcp": {
+    "fusion": {
+      "type": "local",
+      "command": [
+        "<ABSOLUTE_VENV_PYTHON>",
+        "-m",
+        "fusion_mcp"
+      ],
+      "enabled": true
+    }
+  }
+}

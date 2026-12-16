@@ -1,0 +1,442 @@
+import asyncio
+import json
+import time
+import uuid
+from contextlib import asynccontextmanager
+
+from filelock import FileLock, Timeout
+
+from . import api_docs
+from .backends import (
+    Bridge,
+    Native,
+    Unavailable,
+    UnknownOutcome,
+    native_page,
+    supports,
+    translate,
+)
+from .catalog import DATA_SPECS, OPS, SPECS, Request, validate, writes
+from .config import HOME
+from .knowledge import entries, read
+from .plate import build_plate
+from .project_ids import bridge_project
+from .workflows import compile_batch, diff, substitute
+
+
+def uid():
+    return uuid.uuid4().hex
+
+
+def path(kind, key):
+    if len(key) != 32 or not all(ch in "0123456789abcdef" for ch in key):
+        raise ValueError("Invalid identifier")
+    return HOME / kind / (key + ".json")
+
+
+def save(kind, key, data):
+    dest = path(kind, key)
+    dest.parent.mkdir(mode=0o700, exist_ok=True, parents=True)
+    temp = dest.with_suffix("." + uid())
+    temp.write_text(
+        json.dumps(data, ensure_ascii=False, allow_nan=False), encoding="utf8"
+    )
+    temp.replace(dest)
+
+
+def load(kind, key):
+    return json.loads(path(kind, key).read_text("utf8"))
+
+
+class Engine:
+    def __init__(self, cfg):
+        self.cfg = cfg
+        self.bridge = Bridge(cfg)
+        self.native = Native(cfg)
+        self.jobs = set()
+        self.lock = asyncio.Lock()
+        HOME.mkdir(mode=0o700, parents=True, exist_ok=True)
+
+    @asynccontextmanager
+    async def exclusive(self):
+        async with self.lock:
+            lock = FileLock(str(HOME / "fusion.lock"))
+            deadline = time.monotonic() + self.cfg.timeout
+            while True:
+                try:
+                    lock.acquire(timeout=0)
+                    break
+                except Timeout:
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError("Fusion busy. Check fusion_task.") from None
+                    await asyncio.sleep(0.05)
+            try:
+                yield
+            finally:
+                lock.release()
+
+    async def status(self, detail=False):
+        data = {
+            "mode": self.cfg.mode,
+            "backend": self.cfg.backend,
+            "native": None,
+            "bridge": None,
+            "errors": {},
+            "document_id": None,
+        }
+        if self.cfg.backend != "bridge":
+            try:
+                found = await self.native.discover(refresh=True)
+                data["native"] = {"server": self.native.info, "tools": list(found)}
+                if detail:
+                    data["native"]["schemas"] = {
+                        name: tool.inputSchema for name, tool in found.items()
+                    }
+            except (Unavailable, UnknownOutcome, ValueError) as exc:
+                data["errors"]["native"] = str(exc)
+        if self.cfg.backend != "native":
+            try:
+                data["bridge"] = await self.bridge.call("status", "get", {})
+                data["document_id"] = data["bridge"]["document_id"]
+            except (Unavailable, UnknownOutcome, ValueError) as exc:
+                data["errors"]["bridge"] = str(exc)
+        if data["native"] and not data["bridge"]:
+            try:
+                data["document_id"] = await self.native.active()
+            except (Unavailable, UnknownOutcome, ValueError) as exc:
+                data["errors"]["document"] = str(exc)
+        return data
+
+    async def capabilities(self, p):
+        out = await self.status(p.get("detail", False))
+        handlers = (out["bridge"] or {}).get("handlers", [])
+        tools = {}
+        for t, actions in OPS.items():
+            if p.get("tool") and t != p["tool"].removeprefix("fusion_"):
+                continue
+            if t == "native" and self.cfg.mode != "full":
+                continue
+            available = []
+            for a in actions:
+                via = []
+                if t == "api_search" and api_docs.DEFS.is_dir():
+                    via.append("local-definitions")
+                if (
+                    t in ("status", "capabilities", "task", "knowledge")
+                    or t == "batch"
+                    and a == "check"
+                    or (t in ("snapshot", "batch", "compare") and "inspect" in handlers)
+                ):
+                    via.append("core")
+                if (t in handlers or t == "plate" and "feature" in handlers) and (
+                    t,
+                    a,
+                ) not in [("inspect", "timeline"), ("inspect", "licensing")]:
+                    via.append("bridge")
+                if out["native"]:
+                    if t == "native" and (a == "schema" or a in self.native.tools):
+                        via.append("native")
+                    else:
+                        probes = {
+                            ("files", "search"): {"query": "*"},
+                            ("files", "open"): {"file_id": "id"},
+                            ("modify", "delete"): {"target": "x", "confirm_name": "x"},
+                            ("feature", "extrude"): {"sketch": 1, "distance": 1},
+                            ("feature", "revolve"): {"sketch": 1, "axis": "Z"},
+                        }
+                        example = probes.get(
+                            (t, a),
+                            {
+                                "entities": [1],
+                                "distance": 1,
+                                "radius": 1,
+                                "thickness": 1,
+                            }
+                            if t == "modify"
+                            else {"file_id": "id", "name": "x", "value": 1}
+                            if t in ("parameters", "document")
+                            and a not in ("list", "save")
+                            else {},
+                        )
+                        try:
+                            m = translate(t, a, example)
+                        except KeyError:
+                            m = None
+                        if m and supports(self.native.tools.get(m[0]), m[1]):
+                            via.append("native")
+                available.append({"action": a, "via": via})
+            tools[t] = {"contract": SPECS[t], "actions": available}
+        if not tools:
+            raise ValueError("Unknown tool")
+        out["operations"] = tools
+        return out
+
+    async def route(self, t, a, p, doc):
+        bridge_ok = self.cfg.backend != "native"
+        mapping = translate(t, a, p)
+        needs_doc = writes(t, a) and not (
+            t == "document"
+            and a in ("new", "open", "activate")
+            or (t, a) in (("files", "open"), ("import", "new"))
+            or t == "capture"
+            and "view" not in p
+        )
+        if needs_doc and not doc:
+            raise ValueError("Pass document_id from fusion_status for writes")
+        if self.cfg.backend != "bridge" and mapping:
+            try:
+                await self.native.discover()
+            except Unavailable:
+                if not bridge_ok or t == "native":
+                    raise
+            else:
+                op, args = mapping
+                if op == "schema":
+                    item = self.native.found.get(args["tool"])
+                    if not item:
+                        raise ValueError("Unknown native tool")
+                    return "native", item.model_dump(exclude_none=True)
+                if supports(self.native.tools.get(op), args):
+                    if doc:
+                        actual = (
+                            (await self.bridge.call("status", "get", {}))["document_id"]
+                            if doc.startswith("bridge:") and bridge_ok
+                            else await self.native.active()
+                        )
+                        if actual != doc:
+                            raise ValueError("Active document changed")
+                    value = await self.native.call(op, args)
+                    if t == "projects" or (t, a) == ("files", "search"):
+                        return "native", native_page(t, p, value)
+                    if (
+                        t == "api_search"
+                        and isinstance(value, dict)
+                        and set(value) <= {"success", "message"}
+                        and api_docs.DEFS.is_dir()
+                    ):
+                        return "local-definitions", await asyncio.to_thread(
+                            api_docs.search, p
+                        )
+                    if t == "document" and a == "list" and bridge_ok and doc is None:
+                        try:
+                            docs = await self.bridge.call("document", "list", {})
+                            return "native+bridge", {"native": value, "documents": docs}
+                        except Unavailable:
+                            pass
+                    return "native", value
+        if t == "api_search" and api_docs.DEFS.is_dir():
+            return "local-definitions", await asyncio.to_thread(api_docs.search, p)
+        if (
+            not bridge_ok
+            or t in ("api_search", "native")
+            or (t == "inspect" and a in ("timeline", "licensing"))
+        ):
+            raise Unavailable(
+                "No matching backend. Inspect fusion_capabilities and available native schemas."
+            )
+        if type(p.get("sketch")) is int or (
+            isinstance(p.get("entities"), list)
+            and any(type(x) is int for x in p["entities"])
+        ):
+            raise Unavailable(
+                "Native integer tokens cannot be used by Bridge. Re-select geometry."
+            )
+        if t == "plate":
+            return "bridge", await build_plate(self.bridge, p, doc)
+        if t in DATA_SPECS:
+            if t == "files" and a == "search" and "folder_id" not in p:
+                raise Unavailable(
+                    "Project-wide search needs native desktop MCP. For Bridge search pass folder_id."
+                )
+            status = await self.bridge.call("status", "get", {})
+            if t not in status.get("handlers", []):
+                raise Unavailable(
+                    "Reload FusionDesignBridge 0.2.0 or later in Fusion Scripts and Add-Ins."
+                )
+            if "project_id" in p:
+                project_id = await bridge_project(
+                    self.bridge, p["project_id"], p.get("hub_id")
+                )
+                p = dict(p, project_id=project_id)
+        return "bridge", await self.bridge.call(t, a, p, doc)
+
+    async def checkpoint(self, doc):
+        # Only retain reviewable state, not a serialized CAD document.
+        if not doc or not doc.startswith("bridge:") or self.cfg.backend == "native":
+            return None
+        info = await self.bridge.call("inspect", "summary", {}, doc)
+        key = uid()
+        save("snapshots", key, info)
+        return key
+
+    def task(self, a, p):
+        if a == "list":
+            recent = sorted(
+                (HOME / "tasks").glob("*.json"),
+                key=lambda x: x.stat().st_mtime,
+                reverse=True,
+            )[:30]
+            return [load("tasks", f.stem) for f in recent]
+        key = p["task_id"]
+        data = load("tasks", key)
+        if a == "cancel" and data["state"] in ("queued", "running"):
+            save("cancel", key, True)
+            data["cancel_requested"] = True
+        return data
+
+    async def batch(self, r, session):
+        steps = compile_batch(r.params)
+        if r.action == "check":
+            return {
+                "valid": True,
+                "steps": [[key, t, a] for key, t, a, _ in steps],
+                "validation": "structure only",
+            }
+        if self.cfg.backend == "native":
+            raise Unavailable("Batch requires FusionDesignBridge for stable references")
+        key = uid()
+        record = {
+            "task_id": key,
+            "session": session,
+            "state": "queued",
+            "done": [],
+            "total": len(steps),
+            "document_id": r.document_id,
+            "created": time.time(),
+        }
+        save("tasks", key, record)
+
+        async def execute():
+            results = {}
+            try:
+                async with self.exclusive():
+                    if path("cancel", key).exists():
+                        record["state"] = "cancelled"
+                        return record
+                    doc = r.document_id
+                    if not doc:
+                        info = await self.bridge.call(
+                            "document",
+                            "new",
+                            {"intent": r.params.get("intent", "part")},
+                        )
+                        doc = record["document_id"] = info["document_id"]
+                    if r.document_id:
+                        record["before"] = await self.checkpoint(doc)
+                    record["state"] = "running"
+                    for name, t, a, params in steps:
+                        if path("cancel", key).exists():
+                            record["state"] = "cancelled"
+                            break
+                        record["step"] = name
+                        save("tasks", key, record)
+                        p = substitute(params, results)
+                        validate(t, a, p)
+                        res = (
+                            await build_plate(self.bridge, p, doc)
+                            if t == "plate"
+                            else await self.bridge.call(t, a, p, doc)
+                        )
+                        results[name] = res
+                        if isinstance(res, dict) and res.get("health") == 2:
+                            raise ValueError(str(res.get("message", "Feature error")))
+                        record["done"].append(name)
+                    else:
+                        record["validation"] = await self.bridge.call(
+                            "validate", "check", {}, doc
+                        )
+                        record["state"] = (
+                            "completed"
+                            if record["validation"]["healthy"]
+                            else "partial"
+                        )
+            except (Exception, asyncio.CancelledError) as exc:
+                record.update(
+                    state="unknown"
+                    if isinstance(exc, (UnknownOutcome, asyncio.CancelledError))
+                    else "partial"
+                    if record["done"] or record.get("step")
+                    else "failed",
+                    error=str(exc)[:900],
+                )
+            finally:
+                save("tasks", key, record)
+            return dict(record, results=results)
+
+        job = asyncio.create_task(execute())
+        self.jobs.add(job)
+        job.add_done_callback(self.jobs.discard)
+        return dict(record) if r.params.get("background") else await asyncio.shield(job)
+
+    async def invoke(self, t, arguments, session):
+        r = Request.model_validate(arguments)
+        a = r.action or next(iter(OPS[t]))
+        p = r.params
+        validate(t, a, p)
+        if t == "knowledge":
+            return "core", sorted(entries()) if a == "list" else read(p["topic"])
+        if t == "task":
+            return "core", self.task(a, p)
+        if t == "batch":
+            return "bridge" if a == "run" else "core", await self.batch(r, session)
+        async with self.exclusive():
+            if t == "status":
+                return "core", await self.status()
+            if t == "capabilities":
+                return "core", await self.capabilities(p)
+            if t in ("snapshot", "compare"):
+
+                async def current():
+                    if self.cfg.backend == "native":
+                        raise Unavailable("Detailed snapshot needs Bridge")
+                    return await self.bridge.call(
+                        "inspect", "summary", {}, r.document_id
+                    )
+
+                if t == "compare":
+                    return "core", diff(
+                        load("snapshots", p["before"]),
+                        load("snapshots", p["after"])
+                        if p.get("after")
+                        else await current(),
+                    )
+                if a == "get":
+                    return "core", load("snapshots", p["snapshot_id"])
+                key = uid()
+                data = await current()
+                save("snapshots", key, data)
+                return "core", {"snapshot_id": key, "document_id": data["document_id"]}
+            try:
+                checkpoint = None
+                if (
+                    (t == "parameters" and a in ("set", "update"))
+                    or t == "save"
+                    or (t, a) == ("document", "save")
+                    or (t == "modify" and a == "delete")
+                    or (t == "history" and a in ("undo", "redo"))
+                ):
+                    checkpoint = await self.checkpoint(r.document_id)
+                backend, data = await self.route(t, a, p, r.document_id)
+                if checkpoint and isinstance(data, dict):
+                    data["before_snapshot"] = checkpoint
+                if (
+                    checkpoint
+                    and isinstance(data, list)
+                    and data
+                    and isinstance(data[0], dict)
+                ):
+                    data[0]["before_snapshot"] = checkpoint
+            except UnknownOutcome as error:
+                state = await self.status()
+                raise UnknownOutcome(
+                    f"{error} Current document: {state['document_id']}. Do not replay this operation."
+                ) from None
+            if isinstance(data, dict) and data.get("health") == 2:
+                raise ValueError(str(data.get("message", "Feature failed")))
+            return backend, data
+
+    async def close(self):
+        for job in list(self.jobs):
+            job.cancel()
+        await asyncio.gather(*self.jobs, return_exceptions=True)
+        await self.native.close()

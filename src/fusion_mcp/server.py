@@ -1,0 +1,320 @@
+import json
+import uuid
+import weakref
+
+from mcp import types as mt
+from mcp.server.lowlevel import Server
+
+from .catalog import DATA_SPECS, OPS, OPTIONS, SPECS
+from .engine import Engine, UnknownOutcome
+from .knowledge import entries, read
+
+EXTRA = {
+    "hubs": "Desktop account hubs. get defaults to active hub. No hub switch.",
+    "projects": "List or filter projects by substring. Defaults to the active hub. get returns root_folder_id.",
+    "folders": "Get folder metadata or list direct subfolders. Pass folder_id OR project_id (root, optional hub_id).",
+    "files": "List direct files by folder_id or project_id (root). Search native index by name, optionally project_id (incomplete), or a single folder_id. Open only on request, then refresh fusion_status.",
+    "versions": "Read version history or verify a version_id belongs to file_id. No promotion.",
+    "import": "Import an absolute local STEP, STP or F3D path to a new document. Does not save.",
+    "save": "Writes to Autodesk. Require explicit user request and active document_id. save updates existing. save_as requires new name and folder_id OR project_id. Verify cloud sync separately.",
+    "status": "Start here. Live desktop connection, available handlers, active document_id.",
+    "capabilities": "List actions, params and available backends. Empty via means unavailable. Set params.detail=true for native schemas.",
+    "batch": "Ordered Bridge workflow. Without document_id creates a NEW design. Steps use operation=tool.action, id, fields, $parameter and @step.field. Use check first.",
+    "native": "Only call discovered CRUD schemas. Native integer references are not Bridge tokens. Never execute code.",
+    "document": "New unsaved design unless opening/activating existing. Save only on explicit request.",
+    "plate": "Create a driven rectangular plate, optionally with four through-holes and outside fillets.",
+    "knowledge": "Read engineering notes or examples. Pass relative topic from list.",
+    "export": "Absolute local path, extension matching action, never overwrite.",
+    "geometry": "Inspect topology. select requires expected_count (default 1), entity edge/face/vertex.",
+    "capture": "Returns viewport PNG. Optional view iso/front/top/left/right.",
+    "constraints": "Pass ordered Bridge entity tokens on one sketch.",
+    "parameters": "Numbers default to mm. String expressions preserve parameter links.",
+    "component": "Use exact occurrence paths to target nested components.",
+    "joint": "As-built joints. kind rigid/revolute/slider/cylindrical/pin_slot/planar/ball.",
+    "feature": "operation_type new/cut/join/intersect. Profile index is zero-based.",
+    "snapshot": "Explicitly save a local summary (not a CAD backup) or read by id.",
+    "compare": "Compare snapshot ids, omit after for live summary.",
+}
+
+
+def definitions(mode):
+    out = []
+    for t, actions in OPS.items():
+        if mode == "compact" and t not in {
+            "status",
+            "capabilities",
+            "knowledge",
+            "batch",
+            "task",
+        }:
+            continue
+        if mode == "standard" and t == "native":
+            continue
+        fields = {k.lstrip("?") for args in actions.values() for k in args} | set(
+            OPTIONS.get(t, "").split()
+        )
+        hints = {name: {} for name in sorted(fields)}
+        for name in fields:
+            if name in {
+                "negative",
+                "internal",
+                "right_handed",
+                "modeled",
+                "background",
+                "construction",
+                "keep",
+                "grounded",
+                "driving",
+                "detail",
+                "all",
+                "coincident",
+            }:
+                hints[name] = {"type": "boolean"}
+            elif name in {"index", "expected_count", "sides"}:
+                hints[name] = {
+                    "type": "integer",
+                    "minimum": 0 if name == "index" else 1,
+                }
+            elif name in {
+                "name",
+                "comment",
+                "topic",
+                "folder_id",
+                "file_id",
+                "snapshot_id",
+                "task_id",
+                "operation_type",
+                "intent",
+                "channel",
+                "kind",
+                "searchPattern",
+            }:
+                hints[name] = {"type": "string"}
+            elif name in {
+                "occurrences",
+                "participants",
+                "points",
+                "tools",
+                "steps",
+                "sections",
+                "rgb",
+                "offset",
+            }:
+                hints[name] = {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {"type": "object"}
+                    if name in ("steps", "sections")
+                    else {},
+                }
+            elif name in {"parameters", "object", "modifications", "arguments"}:
+                hints[name] = {"type": "object"}
+        if t in DATA_SPECS:
+            for field in fields:
+                hints[field] = {"type": "string", "minLength": 1}
+            if "limit" in fields:
+                hints["limit"] = {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100,
+                    "default": 25,
+                }
+                hints["page_start"] = {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Use next_start from the previous page.",
+                }
+        if t == "batch":
+            hints["steps"]["items"] = {
+                "type": "object",
+                "properties": {
+                    "operation": {"type": "string"},
+                    "id": {"type": "string"},
+                },
+                "required": ["operation"],
+            }
+        if t == "plate":
+            for key in (
+                "length",
+                "width",
+                "thickness",
+                "hole_diameter",
+                "hole_margin",
+                "corner_radius",
+            ):
+                hints[key] = {
+                    "description": "Positive mm value or existing length parameter name",
+                    "anyOf": [
+                        {"type": "number", "exclusiveMinimum": 0},
+                        {"type": "string"},
+                    ],
+                }
+        params = {
+            "type": "object",
+            "description": "Action arguments. ? marks optional fields. Lengths in mm and angles in deg unless unit specified.",
+        }
+        if (
+            mode == "full"
+            or t in DATA_SPECS
+            or t
+            in (
+                "batch",
+                "plate",
+                "knowledge",
+                "task",
+                "capabilities",
+            )
+        ):
+            params["properties"] = hints
+        schema = {
+            "type": "object",
+            "additionalProperties": False,
+            "properties": {
+                "action": {"type": "string", "enum": list(actions)},
+                "params": params,
+                "document_id": {
+                    "type": "string",
+                    "description": "Active id from fusion_status. Required on existing design writes.",
+                },
+            },
+            "required": ["action"] if len(actions) > 1 else [],
+        }
+        if t in DATA_SPECS:
+            params["additionalProperties"] = False
+            if t == "save":
+                schema["required"].append("document_id")
+        options = OPTIONS.get(t, "")
+        desc = (
+            EXTRA.get(t, "Fusion " + t.replace("_", " ") + ".")
+            + " Actions and params: "
+            + SPECS[t]
+            + (" Optional: " + options if options else "")
+        )
+        out.append(mt.Tool(name="fusion_" + t, description=desc, inputSchema=schema))
+    if mode == "compact":
+        out.append(
+            mt.Tool(
+                name="fusion_call",
+                description="Dispatch an operation from fusion_capabilities. Supply tool without fusion_ prefix.",
+                inputSchema={
+                    "type": "object",
+                    "properties": {
+                        "tool": {
+                            "type": "string",
+                            "enum": sorted(set(OPS) - {"native"}),
+                        },
+                        "action": {"type": "string"},
+                        "params": {"type": "object"},
+                        "document_id": {"type": "string"},
+                    },
+                    "required": ["tool", "action"],
+                    "additionalProperties": False,
+                },
+            )
+        )
+    return out
+
+
+def create(cfg):
+    app = Server(
+        "fusion-design",
+        version="0.2.0",
+        instructions="FormFusion for Autodesk Fusion. Use fusion_status then fusion_capabilities. Existing-design writes need document_id. Units mm/deg. Check geometry after changes. Read fusion_knowledge SKILL.md for workflow.",
+    )
+    engine = Engine(cfg)
+    sessions = weakref.WeakKeyDictionary()
+    tools = definitions(cfg.mode)
+
+    @app.list_tools()
+    async def list_tools():
+        return tools
+
+    @app.call_tool()
+    async def call_tool(name, arguments):
+        sid = sessions.setdefault(app.request_context.session, uuid.uuid4().hex)
+        try:
+            if name not in {t.name for t in tools}:
+                raise ValueError("Tool unavailable in this mode")
+            t = (
+                arguments.pop("tool")
+                if name == "fusion_call"
+                else name.removeprefix("fusion_")
+            )
+            backend, data = await engine.invoke(t, arguments, sid)
+            images = []
+            if isinstance(data, dict) and "png" in data:
+                images.append(
+                    mt.ImageContent(
+                        type="image", data=data.pop("png"), mimeType="image/png"
+                    )
+                )
+            failed = (
+                t in ("task", "batch")
+                and isinstance(data, dict)
+                and data.get("state") in ("failed", "partial", "unknown", "cancelled")
+            )
+            payload = {"ok": not failed, "backend": backend, "result": data}
+        except Exception as exc:
+            images = []
+            payload = {
+                "ok": False,
+                "error": str(exc)[:1800],
+                "type": type(exc).__name__,
+                "outcome": "unknown"
+                if isinstance(exc, UnknownOutcome)
+                else "inspect_before_retry",
+            }
+        return mt.CallToolResult(
+            isError=not payload["ok"],
+            structuredContent=payload,
+            content=[
+                mt.TextContent(
+                    type="text",
+                    text=json.dumps(payload, ensure_ascii=False, allow_nan=False),
+                ),
+                *images,
+            ],
+        )
+
+    @app.list_resources()
+    async def resources():
+        return [
+            mt.Resource(
+                uri="fusion://knowledge/" + k,
+                name=k,
+                mimeType="application/json" if k.endswith(".json") else "text/markdown",
+            )
+            for k in sorted(entries())
+        ]
+
+    @app.read_resource()
+    async def resource(uri):
+        return read(str(uri).removeprefix("fusion://knowledge/"))
+
+    @app.list_prompts()
+    async def prompts():
+        return [
+            mt.Prompt(
+                name="fusion_design",
+                description="Plan and verify a Fusion operation",
+                arguments=[mt.PromptArgument(name="request", required=True)],
+            )
+        ]
+
+    @app.get_prompt()
+    async def prompt(name, arguments):
+        if name != "fusion_design":
+            raise ValueError(name)
+        return mt.GetPromptResult(
+            messages=[
+                mt.PromptMessage(
+                    role="user",
+                    content=mt.TextContent(
+                        type="text",
+                        text=read("SKILL.md") + "\n\n" + arguments["request"],
+                    ),
+                )
+            ]
+        )
+
+    return app, engine

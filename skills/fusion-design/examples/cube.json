@@ -1,0 +1,16 @@
+{
+  "version": "1.0",
+  "units": "mm",
+  "name": "cube",
+  "parameters": {
+    "edge": 10
+  },
+  "steps": [
+    {
+      "operation": "create_plate",
+      "length": "$edge",
+      "width": "$edge",
+      "thickness": "$edge"
+    }
+  ]
+}

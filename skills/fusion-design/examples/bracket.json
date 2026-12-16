@@ -1,0 +1,120 @@
+{
+  "version": "1.0",
+  "units": "mm",
+  "name": "bracket",
+  "steps": [
+    {
+      "id": "profile",
+      "operation": "sketch.create",
+      "name": "Profile"
+    },
+    {
+      "operation": "sketch_geometry.line",
+      "sketch": "Profile",
+      "start": [
+        0,
+        0
+      ],
+      "end": [
+        60,
+        0
+      ]
+    },
+    {
+      "operation": "sketch_geometry.line",
+      "sketch": "Profile",
+      "start": [
+        60,
+        0
+      ],
+      "end": [
+        60,
+        5
+      ]
+    },
+    {
+      "operation": "sketch_geometry.line",
+      "sketch": "Profile",
+      "start": [
+        60,
+        5
+      ],
+      "end": [
+        5,
+        5
+      ]
+    },
+    {
+      "operation": "sketch_geometry.line",
+      "sketch": "Profile",
+      "start": [
+        5,
+        5
+      ],
+      "end": [
+        5,
+        40
+      ]
+    },
+    {
+      "operation": "sketch_geometry.line",
+      "sketch": "Profile",
+      "start": [
+        5,
+        40
+      ],
+      "end": [
+        0,
+        40
+      ]
+    },
+    {
+      "operation": "sketch_geometry.line",
+      "sketch": "Profile",
+      "start": [
+        0,
+        40
+      ],
+      "end": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": "body",
+      "operation": "feature.extrude",
+      "distance": 30,
+      "sketch": "Profile"
+    },
+    {
+      "id": "p",
+      "operation": "construction.plane",
+      "plane": "XY",
+      "distance": 30
+    },
+    {
+      "operation": "sketch.create",
+      "name": "Mount",
+      "plane": "@p.token"
+    },
+    {
+      "id": "center",
+      "operation": "sketch_geometry.point",
+      "sketch": "Mount",
+      "point": [
+        50,
+        2.5
+      ]
+    },
+    {
+      "operation": "hole.through",
+      "points": [
+        "@center.entities.0.token"
+      ],
+      "diameter": 3,
+      "participants": [
+        "@body.bodies.0.token"
+      ]
+    }
+  ]
+}

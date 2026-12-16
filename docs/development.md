@@ -1,0 +1,55 @@
+# FormFusion 开发指南
+
+[项目首页](../README.md) · [工具与示例](tools.md) · [测试报告](test-report.md) · [发展路线](roadmap.md)
+
+## Architecture
+
+FormFusion 通过两种传输共用同一套工具定义和执行逻辑。架构图见 [README](../README.md#系统架构)。为兼容已有安装，Python 发行包沿用 `fusion-design-mcp`，服务模块沿用 `fusion_mcp`，MCP 服务标识及 Skill 目录沿用 `fusion-design`。
+
+| 模块 | 职责与约束 |
+|---|---|
+| [工具目录](../src/fusion_mcp/catalog.py) 与 [MCP 服务](../src/fusion_mcp/server.py) | 校验 `action`、`params` 和 `document_id`，按暴露模式生成工具。通过资源、提示词和工具分发同一份 Skill |
+| [执行引擎](../src/fusion_mcp/engine.py) | 协调进程内锁与跨进程文件锁。批任务持有整批锁，取消在步骤之间生效。外部程序和人工操作仍可改变设计 |
+| [后端适配](../src/fusion_mcp/backends.py) | 在同一异步任务中维护官方会话，使用实时 JSON Schema 校验请求。仅映射已支持的操作，已提交的写入不会跨后端重放 |
+| [Fusion 加载项](../addin/FusionDesignBridge/dispatcher.py) | HTTP 线程只排队并触发自定义事件，Fusion 主线程负责验证文档、解析引用和执行操作。文档标识由创建 ID 和名称组成，存在歧义时拒绝写入 |
+| [数据面板](../addin/FusionDesignBridge/handlers/data.py) | 官方桌面 MCP 优先查项目与文件索引。Bridge 通过 `Application.data` 访问目录和版本，通过 `ImportManager` 导入新文档。保存前核对活动文档 |
+
+### 跨客户端与错误恢复
+
+- 切换客户端后读回活动设计、参数和时间线。文档改名后刷新 `document_id`。原生整数引用和插件实体 Token 不可互换。
+- 用 `background` 提交长任务，按 `task_id` 读取状态。进程意外退出可能留下 `running` 记录，先检查实际模型再判断哪些步骤需要补做。
+- `tasks` 和 `snapshots` 存储任务摘要和模型元数据。比较快照时忽略不稳定的实体 Token。快照不含可恢复的 CAD 几何。
+- [项目 ID 解析](../src/fusion_mcp/project_ids.py)在目标 Hub 的实时列表中核对官方短 ID。遇到未知编码时指定 `hub_id` 重新列项目，使用完整 ID。服务不切换活动 Hub，也不代理云端 OAuth。详见[数据操作指南](../skills/fusion-design/references/desktop-data.md)。
+
+## Testing
+
+在项目目录使用 Python 3.12 和 uv。自动化测试使用临时客户端目录和模拟服务，检测到本机 Fusion Schema 时也会校验输入契约。
+
+```powershell
+uv sync --locked
+uv run pytest -q
+uv run ruff check src scripts addin tests
+```
+
+实机脚本需要单独启动。根据要验证的内容选择脚本，注意后两项会新建设计。
+
+| 脚本 | 操作范围 |
+|---|---|
+| [desktop_data.py](../tests/fusion/desktop_data.py) | 只读。登录 Fusion，启用两个桌面后端并使用 `auto`。比较活动 Hub 的项目 ID，抽查目录、文件和版本，只输出计数和检查结果 |
+| [live.py](../tests/fusion/live.py) | 在未保存的新设计上验证跨会话建模。设置 `FUSION_TEST_HTTP=1` 可使用另行启动的本机 HTTP 服务作为第二个客户端 |
+| [gallery.py](../tests/fusion/gallery.py) | 在混合设计中运行示例。检查时间线与特征作用对象，单件成功不能证明组合工作流通过 |
+
+```powershell
+.\.venv\Scripts\python.exe tests\fusion\desktop_data.py
+```
+
+## 扩展和打包
+
+1. 在工具目录声明动作和参数，在官方后端适配器或 Bridge 白名单中添加实现。MCP 进程不加载 `adsk`，加载项只在 Fusion 主线程操作模型。不要开放任意脚本和系统命令。
+2. 补齐输入契约、失败路径及实机测试，同步更新[工具索引](tools.md#接口索引)和 [Skill](../skills/fusion-design/SKILL.md)。加载项变更后重新部署并重载。
+3. 在项目根目录运行以下命令。Wheel 包含服务、Skill 和默认配置。完整源码 ZIP 另含加载项、Windows 维护脚本、集成模板与文档。
+
+```powershell
+uv build --wheel
+.\.venv\Scripts\python.exe scripts\package.py
+```

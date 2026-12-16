@@ -1,0 +1,269 @@
+# FormFusion 工具与示例
+
+[项目首页](../README.md) · [示例任务](#示例任务) · [接口索引](#接口索引) · [兼容性与实测](test-report.md)
+
+所有客户端通过 MCP tools/list 查询输入。工具名采用 fusion_ 前缀。standard 为 47 个工具，full 额外提供受限的 fusion_native 及更多字段说明。compact 保留状态、能力、知识、批任务、任务管理和 fusion_call。精简模式下调用 fusion_call 时增加 tool 字段，例如 "inspect"。
+
+## 单步调用
+
+```json
+{"name":"fusion_status","arguments":{}}
+```
+
+```json
+{"name":"fusion_parameters","arguments":{"action":"set","document_id":"<从状态原样复制>","params":{"name":"plate_length","value":160,"unit":"mm"}}}
+```
+
+先读取 fusion_capabilities，params.tool 可限定工具。via 为空表示当前没有匹配实现。有多个后端时根据输入选择，实际结果的 backend 指明来源。返回结构为 ok、backend 和 result，发生错误时检查 isError、error、outcome 或任务的 state。截图另有 MCP ImageContent。不要在不同会话间重用原生整数引用。
+
+- 长度默认 mm，角度默认 deg。参数值可用数值、带单位字符串或 Fusion 表达式。Bridge 的 internal_value 使用 Fusion 内部单位。
+- XY、XZ、YZ、X、Y、Z、origin 分别表示组件的基准面、轴和原点。组件参数 component 使用完整实例路径。默认操作根组件。
+- 引用使用唯一名称或 Bridge 的实体 token。参数 entities 可接受引用列表，部分操作也支持几何选择器。例子为 `{"body":"Block","entity":"edge","filter":{"geometry":"line","parallel_to":"Z","length":"8 mm"},"expected_count":4}`。默认预期一个匹配。near 是模型坐标中的点，normal 是单位方向，area_mm2 表示面积。
+- 草图用 describe 获取 points、curves 与 profiles。Bridge 中 extrude 的 sketch 是草图标识，index 是轮廓序号。原生支持该能力时 sketch 也可传入原生轮廓的整数 token。operation_type 选 new、join、cut、intersect。涉及多个相交实体的切除明确给出 participants。
+- 通过 joint.create 建立已定位装配关节，first 和 second 是实例路径。kind 为 rigid、revolute、slider、cylindrical、pin_slot、planar 或 ball。运动控制适用于提供 rotation 或 slide 通道的关节。
+- 导出写本地绝对路径，父目录需存在。首次保存用 fusion_save.save_as 指定新名称和目标文件夹或项目根目录。仅在用户明确要求后执行保存。
+
+## 桌面项目与文件
+
+[桌面数据操作指南](../skills/fusion-design/references/desktop-data.md)说明了 ID、范围和权限。目录输入二选一，使用 folder_id，或 project_id 加可选 hub_id。列表按 next_start 翻页，limit 默认 25，最大 100。files.search 的原生结果只代表搜索样本，带 folder_id 时只查询当前目录。七个数据工具禁止在批处理中调用。save 和 save_as 均需当前 document_id，首次保存指定名称及目标，submitted 不保证云端同步完成。
+
+## 批处理
+
+fusion_batch 的 params 直接使用示例 JSON 内容。action=check 做结构和前向引用检查，不执行 Fusion，也不保证几何可行。action=run 默认在独立新文档执行，指定 document_id 才会向已有文档写入。要在同一文档建多个零件使用 intent=hybrid。批处理依赖 Bridge，以保持引用稳定。
+
+```json
+{
+  "version":"1.0",
+  "units":"mm",
+  "parameters":{"edge":10},
+  "steps":[
+    {"id":"cube","operation":"create_plate","length":"$edge","width":"$edge","thickness":"$edge"},
+    {"operation":"measure.volume","entities":["@cube.token"]}
+  ]
+}
+```
+
+units 指批任务中用户参数的默认单位，普通步骤坐标仍按 mm 处理。复合板件接受正长度数值、带单位长度或已存在的长度参数名。以 @步骤名.字段.序号 引用结果。步骤上限 100。background=true 返回 task_id，通过 fusion_task.get 查询。取消只阻止尚未执行的步骤。遇到 partial、unknown 时检查 done、step、document_id、实际时间线及几何。已有设计的批任务及关键修改会记录本地检查快照。快照不能复原设计。
+
+## 示例任务
+
+工程知识由 [fusion-design](../skills/fusion-design/SKILL.md) 集中维护。支持 Agent Skills 的客户端可以直接加载该目录，其他客户端可读取 `fusion://knowledge/SKILL.md`、调用 `fusion_knowledge` 或将 `request` 传给 `fusion_design` 提示词。客户端规则见 [integrations](../integrations)，合并时保留现有项目指令。
+
+[八个可执行的 JSON 批任务](../skills/fusion-design/examples) 集中维护，避免打包两份设计。通过 fusion_knowledge.list 查找，read 读取 JSON，作为 fusion_batch 的 params 传入。
+
+- [四孔安装板](../skills/fusion-design/examples/mounting-plate.json) 与 [立方体](../skills/fusion-design/examples/cube.json) 展示参数联动。
+- [阶梯轴](../skills/fusion-design/examples/shaft.json)、[轴套](../skills/fusion-design/examples/bushing.json)、[法兰](../skills/fusion-design/examples/flange.json) 展示旋转、切除和阵列。
+- [L 形支架](../skills/fusion-design/examples/bracket.json)、[外壳](../skills/fusion-design/examples/enclosure.json) 展示开孔和抽壳。
+- [转轴装配](../skills/fusion-design/examples/assembly.json) 展示混合设计、实例接地和旋转关节。
+
+安装板和立方体适合检查完全约束。其他示例重点展示几何和装配操作，部分草图仍有自由度。
+
+**建议测试提示词**
+
+> 用四孔板示例创建新设计，检查约束和体积，再把长改成 160 mm，厚改成 10 mm，孔径改成 8 mm。用测量结果证明孔心仍距相邻边各 10 mm，给出俯视截图。不要云端保存。
+
+> Inspect the current assembly. Report the fixed component, the Pivot rotation and any timeline warnings. Do not modify the design.
+
+## 接口索引
+
+下面每项以操作名开头，后跟 params 内的字段。问号表示可选。配置和后端以当前会话为准。
+
+### fusion_status
+
+`get`
+
+### fusion_capabilities
+
+`list ?tool ?detail`
+
+### fusion_knowledge
+
+`list` · `read topic`
+
+### fusion_document
+
+`list` · `new ?intent` · `activate target` · `open file_id` · `save ?name ?folder_id ?comment`
+
+### fusion_hubs
+
+`list ?page_start ?limit` · `get ?hub_id`
+
+### fusion_projects
+
+`list ?hub_id ?page_start ?limit` · `search query ?hub_id ?page_start ?limit` · `get project_id ?hub_id`
+
+### fusion_folders
+
+`list ?project_id ?hub_id ?folder_id ?page_start ?limit` · `get ?project_id ?hub_id ?folder_id`
+
+### fusion_files
+
+`list ?folder_id ?project_id ?hub_id ?page_start ?limit` · `search query ?project_id ?folder_id ?page_start ?limit` · `get file_id` · `open file_id`
+
+### fusion_versions
+
+`list file_id ?page_start ?limit` · `get file_id version_id`
+
+### fusion_import
+
+`new path`
+
+### fusion_save
+
+`save ?comment` · `save_as name ?folder_id ?project_id ?hub_id ?comment`
+
+### fusion_inspect
+
+`summary` · `bodies` · `selection` · `timeline` · `licensing`
+
+### fusion_history
+
+`list` · `undo` · `redo`
+
+### fusion_api_search
+
+`search searchPattern ?apiCategory ?filter`
+
+### fusion_parameters
+
+`list ?all` · `get name` · `set name value ?unit ?comment` · `create name value ?unit ?comment` · `update name value ?unit ?comment`
+
+### fusion_sketch
+
+`list` · `create ?plane ?name` · `describe sketch`
+
+### fusion_sketch_geometry
+
+`point sketch point` · `line sketch start end` · `rectangle sketch start end` · `circle sketch center radius` · `arc sketch start through end` · `spline sketch points` · `slot sketch start end width` · `polygon sketch center radius sides`
+
+Additional options — construction
+
+### fusion_constraints
+
+`coincident sketch entities` · `horizontal sketch entities` · `vertical sketch entities` · `parallel sketch entities` · `perpendicular sketch entities` · `tangent sketch entities` · `concentric sketch entities` · `equal sketch entities` · `midpoint sketch entities` · `symmetric sketch entities` · `collinear sketch entities` · `fixed sketch entities` · `smooth sketch entities`
+
+### fusion_dimensions
+
+`distance sketch entities text ?value ?driving ?orientation` · `angle sketch entities text ?value ?driving ?orientation` · `radius sketch entities text ?value ?driving ?orientation` · `diameter sketch entities text ?value ?driving ?orientation`
+
+### fusion_construction
+
+`plane plane distance` · `axis start end` · `point point`
+
+### fusion_feature
+
+`extrude sketch distance ?index ?negative` · `revolve sketch axis ?index ?angle` · `loft sections` · `sweep sketch path ?index` · `pipe path diameter`
+
+Additional options — operation_type participants
+
+### fusion_modify
+
+`fillet entities radius` · `chamfer entities distance` · `shell entities thickness` · `draft entities plane angle` · `thicken entities thickness` · `delete target confirm_name`
+
+Additional options — operation_type
+
+### fusion_hole
+
+`through points diameter` · `blind points diameter depth` · `counterbore points diameter outer recess ?depth` · `countersink points diameter outer angle ?depth`
+
+Additional options — negative participants
+
+### fusion_thread
+
+`create face internal standard designation class ?modeled ?right_handed`
+
+### fusion_boolean
+
+`join target tools ?keep` · `cut target tools ?keep` · `intersect target tools ?keep`
+
+### fusion_pattern
+
+`mirror entities plane` · `circular entities axis count ?angle` · `rectangular entities axis count spacing ?second_axis ?second_count ?second_spacing`
+
+### fusion_transform
+
+`copy body ?destination` · `scale body factor ?center` · `move body offset` · `rotate body axis angle`
+
+### fusion_split
+
+`body target tool` · `face target tool`
+
+### fusion_component
+
+`list` · `create name ?offset` · `instance source ?offset` · `rename occurrence name`
+
+### fusion_occurrence
+
+`get occurrence` · `ground occurrence grounded` · `position occurrence offset`
+
+### fusion_joint
+
+`list` · `create first second kind ?point ?axis ?secondary` · `update joint kind ?axis ?secondary`
+
+### fusion_motion
+
+`get joint ?channel` · `limits joint min max ?channel` · `set joint value ?channel`
+
+### fusion_interference
+
+`check occurrences ?coincident`
+
+### fusion_measure
+
+`distance entities` · `angle entities` · `length entities` · `area entities` · `volume entities`
+
+### fusion_geometry
+
+`select body entity ?filter ?expected_count` · `faces body` · `edges body` · `vertices body`
+
+### fusion_properties
+
+`get body`
+
+### fusion_validate
+
+`check`
+
+### fusion_analyze
+
+`summary`
+
+### fusion_appearance
+
+`libraries` · `material body library name` · `appearance body library name` · `color body rgb`
+
+### fusion_view
+
+`iso` · `front` · `top` · `left` · `right` · `back` · `bottom` · `fit` · `focus target` · `highlight entities`
+
+### fusion_capture
+
+`get ?width ?height ?view`
+
+### fusion_export
+
+`step path ?target` · `stl path ?target` · `3mf path ?target` · `f3d path ?target` · `dxf path sketch`
+
+### fusion_batch
+
+`run steps ?parameters ?units ?version ?name ?background ?intent` · `check steps ?parameters ?units ?version ?name ?background ?intent`
+
+### fusion_task
+
+`get task_id` · `cancel task_id` · `list`
+
+### fusion_snapshot
+
+`take` · `get snapshot_id`
+
+### fusion_compare
+
+`diff before ?after`
+
+### fusion_plate
+
+`create length width thickness ?hole_margin ?hole_diameter ?corner_radius ?name`
+
+### fusion_native
+
+`schema tool` · `read queryType ?arguments` · `create featureType object` · `update featureType modifications`

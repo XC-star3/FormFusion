@@ -1,0 +1,38 @@
+{
+  "version": "1.0",
+  "units": "mm",
+  "name": "enclosure",
+  "parameters": {
+    "case_l": 100,
+    "case_w": 65,
+    "case_h": 30,
+    "wall": 2
+  },
+  "steps": [
+    {
+      "id": "solid",
+      "operation": "create_plate",
+      "length": "$case_l",
+      "width": "$case_w",
+      "thickness": "$case_h",
+      "corner_radius": 4
+    },
+    {
+      "operation": "modify.shell",
+      "entities": {
+        "entity": "face",
+        "body": "@solid.token",
+        "filter": {
+          "geometry": "plane",
+          "near": [
+            50,
+            32.5,
+            30
+          ]
+        },
+        "expected_count": 1
+      },
+      "thickness": "$wall"
+    }
+  ]
+}

@@ -1,0 +1,81 @@
+{
+  "version": "1.0",
+  "units": "mm",
+  "name": "assembly",
+  "intent": "hybrid",
+  "steps": [
+    {
+      "id": "base",
+      "operation": "component.create",
+      "name": "Base"
+    },
+    {
+      "id": "shaft",
+      "operation": "component.create",
+      "name": "Rotor"
+    },
+    {
+      "operation": "sketch.create",
+      "component": "@base.path",
+      "name": "Profile"
+    },
+    {
+      "id": "outer",
+      "operation": "sketch_geometry.circle",
+      "sketch": "Profile",
+      "center": [
+        0,
+        0
+      ],
+      "radius": 20,
+      "component": "@base.path"
+    },
+    {
+      "id": "body",
+      "operation": "feature.extrude",
+      "distance": 5,
+      "sketch": "Profile",
+      "component": "@base.path",
+      "negative": true
+    },
+    {
+      "operation": "sketch.create",
+      "component": "@shaft.path",
+      "name": "AxisProfile"
+    },
+    {
+      "id": "ax",
+      "operation": "sketch_geometry.circle",
+      "sketch": "AxisProfile",
+      "center": [
+        0,
+        0
+      ],
+      "radius": 5,
+      "component": "@shaft.path"
+    },
+    {
+      "operation": "feature.extrude",
+      "component": "@shaft.path",
+      "sketch": "AxisProfile",
+      "distance": 25
+    },
+    {
+      "operation": "occurrence.ground",
+      "occurrence": "@base.path",
+      "grounded": true
+    },
+    {
+      "operation": "joint.create",
+      "first": "@base.path",
+      "second": "@shaft.path",
+      "kind": "revolute",
+      "axis": "Z",
+      "name": "Pivot"
+    },
+    {
+      "operation": "motion.get",
+      "joint": "Pivot"
+    }
+  ]
+}
