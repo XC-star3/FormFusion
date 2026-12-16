@@ -6,9 +6,24 @@ FormFusion 是以 **Autodesk Fusion 为主设计环境**的 MCP + Skill 系统�
 
 > 我们的目标是成为 Autodesk Fusion 生态中功能最完整、工程设计能力最强、AI 兼容性最好的 MCP + Skill 系统。
 
-[快速安装](#windows-快速开始) · [系统架构](#系统架构) · [跨软件协作](#跨软件协作) · [工具与示例](docs/tools.md) · [Skill](skills/fusion-design/SKILL.md) · [兼容性与实测](docs/test-report.md) · [发展路线](docs/roadmap.md) · [更新记录](CHANGELOG.md)
+[快速安装](#windows-快速开始) · [五轴机械臂演示](#五轴机械臂演示) · [系统架构](#系统架构) · [跨软件协作](#跨软件协作) · [工具与示例](docs/tools.md) · [Skill](skills/fusion-design/SKILL.md) · [兼容性与实测](docs/test-report.md) · [发展路线](docs/roadmap.md) · [更新记录](CHANGELOG.md)
 
 **项目范围**　FormFusion 在 Fusion 中维护主模型、参数、装配关系和版本，按任务与其他软件协作。它提供本机 MCP 服务、Fusion 加载项和工程设计 Skill，无需额外的模型 API Key 或独立建模 CLI。[FormWeave（形织）](docs/roadmap.md#formweave) 是另一个通用 CAD 构想，允许不同 CAD 软件各自作为主设计环境。
+
+## 五轴机械臂演示
+
+> 参考 PDF 里的轴位和尺寸，用 Fusion Hub 里已有的因克斯电机搭一台五轴机械臂。不同关节可以复用同款电机，夹爪两指要能同步开合。
+
+| 工作姿态 · 五轴装配 | 折叠姿态 · 两段臂管错开收拢 |
+|:---:|:---:|
+| ![Fusion 轴测图，展示回转底座、肩肘关节、腕部和双指夹爪](docs/images/five-axis-arm.png) | ![Fusion 侧视图，展示两段 550 mm 臂管折叠后的相对位置](docs/images/five-axis-arm-folded.png) |
+
+**五个关节选用三款电机。** 底座（J1）用一台 A6408，肩部和肘部（J2、J3）各用一台 A6416，腕部俯仰和末端滚转（J4、J5）各用一台较轻的 A4310。电机均从 Hub 的「电机库 → 因克斯」以副本形式嵌入，装配可独立打开，后续不会自动同步库中的更改。
+
+本次演示用 FormFusion 新建设计、导出并重新导入文件，配合 Fusion 原生 API 插入电机、建模和设置运动联动。在 Fusion 中驱动夹爪主关节 `GL1`，两指保持平行，净开口为 **0–120 mm**。伸直闭爪时，从肩轴到指端实测 **1320 mm**（550 + 550 + 220 mm）。
+
+- **重新导入**　F3D 保留了五轴限位和夹爪联动。STEP 保留了导出时的装配姿态，共 342 个实体。
+- **验证边界**　伸直、折叠和夹爪全开三种姿态下，新增结构均未检出干涉。原电机模型内部仍有重叠。水平满伸时，仅 2.5 kg 负载就需约 32.4 N·m 的肩部静力矩，超过 A6416 的额定堵转扭矩 20 N·m。这版概念装配用于运动演示。
 
 ## 先选对数据入口
 
@@ -250,9 +265,24 @@ FormFusion is an MCP + Skill system with **Autodesk Fusion as the primary design
 
 > Our goal is to offer the most complete feature set, strongest engineering design capabilities and broadest AI compatibility of any MCP + Skill system in the Autodesk Fusion ecosystem.
 
-[Quick start](#windows-quick-start) · [Architecture](#architecture) · [Working across applications](#working-across-applications) · [Tools and examples](docs/tools.md) · [Skill](skills/fusion-design/SKILL.md) · [Compatibility and tests](docs/test-report.md) · [Roadmap](docs/roadmap.md#english) · [Changelog](CHANGELOG.md)
+[Quick start](#windows-quick-start) · [Five-axis arm demo](#five-axis-robot-arm-demo) · [Architecture](#architecture) · [Working across applications](#working-across-applications) · [Tools and examples](docs/tools.md) · [Skill](skills/fusion-design/SKILL.md) · [Compatibility and tests](docs/test-report.md) · [Roadmap](docs/roadmap.md#english) · [Changelog](CHANGELOG.md)
 
 **Scope.** Fusion holds the editable design, parameters, assembly relationships and versions. FormFusion combines a local MCP server, a Fusion add-in and an engineering Skill. It requires no additional model API key or standalone modeling CLI. [FormWeave (形织)](docs/roadmap.md#formweave-vision) is a separate concept in which any supported CAD application could be the primary design environment.
+
+### Five-axis robot arm demo
+
+> Build a five-axis arm using the joint layout and dimensions in the PDF and the existing motor models in Fusion Hub. Reuse motor models where appropriate and make the two gripper fingers move together.
+
+| Working pose · Five-axis assembly | Folded pose · Offset links nest side by side |
+|:---:|:---:|
+| ![Fusion isometric view of the rotating base, shoulder, elbow, wrist and two-finger gripper](docs/images/five-axis-arm.png) | ![Fusion side view showing the two 550 mm links folded alongside each other](docs/images/five-axis-arm-folded.png) |
+
+**Three motor models cover five axes.** The assembly embeds copies from the Hub folder `电机库 → 因克斯`. The base (J1) uses an A6408. The shoulder and elbow (J2–J3) each use an A6416. Wrist pitch and tool roll (J4–J5) each use a lighter A4310. The assembly opens independently and does not sync later changes from the motor library.
+
+FormFusion created the design and handled export and reimport. The demo also used the native Fusion API to insert motors, model the parts and link joint motion. Driving `GL1` keeps the fingers parallel through a **0–120 mm** opening. With the arm straight and the gripper closed, the measured reach from shoulder axis to fingertips was **1320 mm** (550 + 550 + 220 mm).
+
+- **Round-trip checks** — The F3D retained all five joint limits and the gripper motion links. The STEP file reopened with 342 solids in the exported pose.
+- **Engineering limits** — Fusion found no interference involving the new parts in the straight, folded and fully open gripper poses. The source motors contain internal overlaps. At full horizontal reach, a 2.5 kg payload alone requires about 32.4 N·m at the shoulder, exceeding the A6416's rated stall torque of 20 N·m. This concept demonstrates motion only.
 
 ### Choose a data source
 
