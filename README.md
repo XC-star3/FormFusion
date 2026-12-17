@@ -45,7 +45,7 @@ FormFusion 是以 **Autodesk Fusion 为主设计环境**的 MCP + Skill 系统�
 ```
 
 1. **启用桌面连接。** 启动并登录 Fusion，在「首选项 → 常规 → API」启用 Fusion MCP Server。在「实用程序 → 脚本和加载项」确认 `FusionDesignBridge` 正在运行。若安装时 Fusion 已打开，停止后重新运行该加载项。
-2. **检查连接。** 运行 `.\scripts\doctor.ps1`。同时看到 `native connected` 和 `bridge connected` 时可使用两个后端。v0.2.0 的 Bridge 注册 38 个处理模块，官方工具数由当前版本和许可决定。
+2. **检查连接。** 运行 `.\scripts\doctor.ps1`。同时看到 `native connected` 和 `bridge connected` 时可使用两个后端。v0.3.0 的 Bridge 注册 38 个处理模块，官方工具数由当前版本和许可决定。
 3. **选择客户端。** 只配置实际使用的客户端，或手动导入模板。重载客户端的 MCP 连接后，先调用 `fusion_status`，再调用 `fusion_capabilities`。
 4. **第一次试用建议只读。** “列出 Fusion 当前 Hub 的项目，显示前 10 个。不要打开或修改任何设计。” 再让 AI 按项目列出根目录文件和子文件夹。
 
@@ -126,7 +126,7 @@ flowchart TB
 | PrusaSlicer 切片 | 导出 3MF 或 STL，记录外形尺寸 | 核对尺寸、摆放方向和切片预览 |
 | AutoCAD 制图、Mastercam 工艺准备 | 按用途导出草图 DXF 或实体 STEP | 分别完成制图或工艺验证，检查轮廓、基准和版本 |
 
-**当前能力**　v0.2.0 提供 Fusion 侧文件导入、导出和[协作指引](skills/fusion-design/references/interoperability.md)。外部步骤由相应软件、已接入的工具或人工完成。导出成功只证明文件已生成，接收端的执行结果需单独验证。具体计划见[协作路线](docs/roadmap.md#跨软件协作)。
+**当前能力**　v0.3.0 提供 Fusion 侧文件导入、导出和[协作指引](skills/fusion-design/references/interoperability.md)。外部步骤由相应软件、已接入的工具或人工完成。导出成功只证明文件已生成，接收端的执行结果需单独验证。具体计划见[协作路线](docs/roadmap.md#跨软件协作)。
 
 ## 桌面数据工具
 
@@ -181,6 +181,8 @@ flowchart TB
 
 ## 建模能力与工作流
 
+Bridge 复用本机连接，按依赖分段执行批任务。用 `fusion_task.get` 查看 `last_done`、`last_operation` 和下一步 `step`。旧插件自动逐条执行。
+
 | 领域 | 能力 |
 |---|---|
 | 设计与参数 | 独立新建设计、零件与装配意图、用户及模型参数、表达式、时间线、快照和比较 |
@@ -213,6 +215,7 @@ native_port = 27182
 http_port = 27183
 bridge_port = 27184
 timeout = 45
+segment_size = 6
 ```
 
 - `backend` 可选 `auto`、`native`、`bridge`。只用官方后端时，无法使用插件提供的完整目录、版本、导入和参数化批处理。只用插件时，可按目录查文件，无法使用官方全局搜索。
@@ -304,7 +307,7 @@ Install Autodesk Fusion, Python 3.12 and [uv](https://docs.astral.sh/uv/). Choos
 ```
 
 1. **Enable the desktop backends.** Sign in to Fusion and enable Fusion MCP Server under Preferences → General → API. In Utilities → Scripts and Add-Ins, check that `FusionDesignBridge` is running. If Fusion was open during installation, stop and start the add-in.
-2. **Check the connection.** Run `.\scripts\doctor.ps1`. Look for `native connected` and `bridge connected`. Bridge v0.2.0 registers 38 handlers. Autodesk's tool list depends on the Fusion build and license.
+2. **Check the connection.** Run `.\scripts\doctor.ps1`. Look for `native connected` and `bridge connected`. Bridge v0.3.0 registers 38 handlers. Autodesk's tool list depends on the Fusion build and license.
 3. **Connect your client.** Configure the clients you use or import a generated template. Reload the MCP connection, then call `fusion_status` and `fusion_capabilities`.
 4. **Start with a read-only request.** Try “List the first ten projects in the active Fusion hub. Leave all designs closed and unchanged.” Then ask for the files and subfolders at the root of a project.
 
@@ -385,7 +388,7 @@ For an electronics enclosure, define the wall thickness, hole positions and asse
 | Slice in PrusaSlicer | Export 3MF or STL and record overall dimensions | Verify size, orientation and the slice preview |
 | Draft in AutoCAD or prepare work in Mastercam | Export a sketch as DXF or a solid as STEP | Check profiles, datums and revisions before drafting or process verification |
 
-**Current coverage.** v0.2.0 provides Fusion-side file import, export and [handoff guidance](skills/fusion-design/references/interoperability.md). A separate application, connected tool or human operator carries out the downstream work. Verify the receiving side independently before reporting success. See the [roadmap](docs/roadmap.md#english).
+**Current coverage.** v0.3.0 provides Fusion-side file import, export and [handoff guidance](skills/fusion-design/references/interoperability.md). A separate application, connected tool or human operator carries out the downstream work. Verify the receiving side independently before reporting success. See the [roadmap](docs/roadmap.md#english).
 
 ### Desktop data tools
 
@@ -443,6 +446,8 @@ Bridge stops if the destination already contains a file with that name. A respon
 
 ### Modeling capabilities and workflow
 
+Bridge reuses local connections and batches resolved steps. Inspect `last_done`, `last_operation` and `step` with `fusion_task.get`. Older add-ins use individual calls.
+
 | Area | Capabilities |
 |---|---|
 | Designs and parameters | New independent designs, part and assembly intent, user and model parameters, expressions, timelines, snapshots and comparisons |
@@ -475,6 +480,7 @@ native_port = 27182
 http_port = 27183
 bridge_port = 27184
 timeout = 45
+segment_size = 6
 ```
 
 - `backend` accepts `auto`, `native` or `bridge`. Native-only mode lacks full folder browsing, version history, imports and parametric batches. Bridge-only mode supports folder searches but lacks the native global search index.

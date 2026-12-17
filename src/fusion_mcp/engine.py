@@ -16,6 +16,7 @@ from .backends import (
     supports,
     translate,
 )
+from .batching import BatchCancelled, Runner, resolved_group
 from .catalog import DATA_SPECS, OPS, SPECS, Request, validate, writes
 from .config import HOME
 from .knowledge import entries, read
@@ -242,7 +243,8 @@ class Engine:
                 "Native integer tokens cannot be used by Bridge. Re-select geometry."
             )
         if t == "plate":
-            return "bridge", await build_plate(self.bridge, p, doc)
+            runner = await Runner.create(self.bridge, doc, self.cfg.segment_size)
+            return "bridge", await build_plate(runner, p)
         if t in DATA_SPECS:
             if t == "files" and a == "search" and "folder_id" not in p:
                 raise Unavailable(
@@ -324,33 +326,67 @@ class Engine:
                     if r.document_id:
                         record["before"] = await self.checkpoint(doc)
                     record["state"] = "running"
-                    for name, t, a, params in steps:
-                        if path("cancel", key).exists():
-                            record["state"] = "cancelled"
-                            break
-                        record["step"] = name
-                        save("tasks", key, record)
-                        p = substitute(params, results)
-                        validate(t, a, p)
-                        res = (
-                            await build_plate(self.bridge, p, doc)
-                            if t == "plate"
-                            else await self.bridge.call(t, a, p, doc)
-                        )
-                        results[name] = res
-                        if isinstance(res, dict) and res.get("health") == 2:
-                            raise ValueError(str(res.get("message", "Feature error")))
+
+                    def complete(name, value):
+                        results[name] = value
                         record["done"].append(name)
-                    else:
-                        record["validation"] = await self.bridge.call(
-                            "validate", "check", {}, doc
-                        )
-                        record["state"] = (
-                            "completed"
-                            if record["validation"]["healthy"]
-                            else "partial"
-                        )
+                        record["last_done"] = name
+
+                    def progress(event, name):
+                        if event == "start":
+                            record["step"] = name
+                            save("tasks", key, record)
+                        else:
+                            record["last_operation"] = name
+
+                    runner = await Runner.create(
+                        self.bridge,
+                        doc,
+                        self.cfg.segment_size,
+                        task_id=key,
+                        cancelled=lambda: path("cancel", key).exists(),
+                        progress=progress,
+                    )
+                    record["segment_size"] = runner.limit
+                    while len(record["done"]) < len(steps):
+                        remaining = steps[len(record["done"]) :]
+                        name, t, a, params = remaining[0]
+                        record["step"] = name
+                        if runner.cancelled():
+                            raise BatchCancelled
+                        rows = resolved_group(remaining, results, runner.limit)
+                        if rows:
+                            await runner.run(rows, complete)
+                        else:
+                            args = substitute(params, results)
+                            validate(t, a, args)
+                            if t == "plate":
+                                value = await build_plate(runner, args, name)
+                                complete(name, value)
+                            else:
+                                await runner.run([(name, t, a, args)], complete)
+                    record["step"] = "validation"
+                    save("tasks", key, record)
+                    record["validation"] = await self.bridge.call(
+                        "validate", "check", {}, doc
+                    )
+                    record["state"] = (
+                        "completed" if record["validation"]["healthy"] else "partial"
+                    )
+                    record.pop("step")
+            except BatchCancelled:
+                record["state"] = "cancelled"
             except (Exception, asyncio.CancelledError) as exc:
+                if isinstance(exc, UnknownOutcome):
+                    record["recovery"] = (
+                        "Inspect current model before resuming. Do not replay."
+                    )
+                    try:
+                        record["observed_document_id"] = (
+                            await self.bridge.call("status", "get", {})
+                        )["document_id"]
+                    except Exception:
+                        record["observed_document_id"] = None
                 record.update(
                     state="unknown"
                     if isinstance(exc, (UnknownOutcome, asyncio.CancelledError))
@@ -439,4 +475,5 @@ class Engine:
         for job in list(self.jobs):
             job.cancel()
         await asyncio.gather(*self.jobs, return_exceptions=True)
+        await self.bridge.close()
         await self.native.close()

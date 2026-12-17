@@ -1,5 +1,9 @@
 # FormFusion 更新记录
 
+## 0.3.0 · 2026-12-17
+
+复用 Bridge HTTP 连接，按引用依赖、操作个数和主线程时间预算分段。安装板的孔点与尺寸也参与分段。记录最后确认步骤，取消、失败和结果未知时不重放写入。新增[安装板性能测试](tests/fusion/benchmark.py)。
+
 ## 项目命名与文档 · 2026-12-16
 
 Fusion Design MCP 更名为 **FormFusion**，以 Autodesk Fusion 为主设计环境，支持[跨软件协作](README.md#跨软件协作)。[FormWeave（形织）](docs/roadmap.md#formweave) 保留为多种 CAD 均可主导设计的通用项目构想。中英文说明统一到 [README](README.md)，现有工具名、Skill 标识和配置路径保持兼容。

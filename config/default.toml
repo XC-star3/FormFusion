@@ -5,3 +5,4 @@ native_port = 27182
 http_port = 27183
 bridge_port = 27184
 timeout = 45
+segment_size = 6

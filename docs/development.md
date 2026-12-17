@@ -43,6 +43,12 @@ uv run ruff check src scripts addin tests
 .\.venv\Scripts\python.exe tests\fusion\desktop_data.py
 ```
 
+### Bridge 分段与复测
+
+配置 `segment_size` 取 1–8，默认 6，设 1 强制逐步。Bridge 在 60 ms 后不再开始下一条操作，单次 Fusion 调用不能被抢占。步骤需要前序结果时先完成和确认上一段。每个动作都重新验证文档。任务仅记录已收到的回执，断线后应读实际模型。默认本地目录下，插件在段内检查取消文件。自定义服务目录时取消最迟在下一段开始前生效。
+
+运行 `.\.venv\Scripts\python.exe tests\fusion\benchmark.py` 将创建 9 份未保存的安装板。可用 `FUSION_BENCH_REPEATS` 指定每组 1–20 个热样本。输出首次和热运行各指标的中位数与 P95，遇到首个失败停止，无自动重试。实测范围见[报告](test-report.md)。
+
 ## 扩展和打包
 
 1. 在工具目录声明动作和参数，在官方后端适配器或 Bridge 白名单中添加实现。MCP 进程不加载 `adsk`，加载项只在 Fusion 主线程操作模型。不要开放任意脚本和系统命令。

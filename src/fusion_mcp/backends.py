@@ -3,6 +3,7 @@
 import asyncio
 import json
 import re
+import time
 from datetime import timedelta
 
 import httpx
@@ -26,36 +27,67 @@ class Bridge:
     def __init__(self, cfg):
         self.cfg = cfg
 
+        self.client = None
+        self.observe = None
+
+    async def close(self):
+        if self.client is not None:
+            await self.client.aclose()
+            self.client = None
+
     async def call(self, t, a, p, doc=None):
         try:
             key = secret("bridge")
         except FileNotFoundError:
             raise Unavailable("Install FusionDesignBridge") from None
-        async with httpx.AsyncClient(
-            trust_env=False, timeout=httpx.Timeout(self.cfg.timeout, connect=1)
-        ) as client:
-            try:
-                r = await client.post(
-                    f"http://127.0.0.1:{self.cfg.bridge_port}/invoke",
-                    json=dict(tool=t, action=a, params=p, document_id=doc),
-                    headers={"Authorization": "Bearer " + key},
-                )
-            except (httpx.ConnectError, httpx.ConnectTimeout):
-                raise Unavailable("Start Fusion and FusionDesignBridge") from None
-            except httpx.TransportError:
-                raise UnknownOutcome(
-                    "Bridge disconnected. Inspect before retry."
-                ) from None
-            if r.status_code != 200:
-                raise Unavailable(
-                    f"Bridge HTTP {r.status_code}. Check local credentials and port."
-                )
+        if self.client is None:
+            self.client = httpx.AsyncClient(
+                trust_env=False,
+                timeout=httpx.Timeout(self.cfg.timeout, connect=1),
+                limits=httpx.Limits(
+                    max_connections=4, max_keepalive_connections=2, keepalive_expiry=5
+                ),
+            )
+        stats = {}
+
+        async def trace(event, info):
+            if event == "connection.connect_tcp.started":
+                stats["started"] = time.perf_counter()
+            if event == "connection.connect_tcp.complete":
+                stats["connect_ms"] = (
+                    time.perf_counter() - stats.pop("started")
+                ) * 1000
+
+        try:
+            r = await self.client.post(
+                f"http://127.0.0.1:{self.cfg.bridge_port}/invoke",
+                json=dict(tool=t, action=a, params=p, document_id=doc),
+                headers={"Authorization": "Bearer " + key},
+                extensions={"trace": trace} if self.observe else {},
+            )
+        except (httpx.ConnectError, httpx.ConnectTimeout):
+            raise Unavailable("Start Fusion and FusionDesignBridge") from None
+        except httpx.TransportError:
+            raise UnknownOutcome("Bridge disconnected. Inspect before retry.") from None
+        if r.status_code != 200:
+            raise Unavailable(
+                f"Bridge HTTP {r.status_code}. Check local credentials and port."
+            )
+        try:
             data = r.json()
+            if self.observe:
+                self.observe(
+                    dict(stats, bytes=len(r.content), **data.get("timing", {}))
+                )
             if not data["ok"]:
                 if data.get("type") == "Timeout":
                     raise UnknownOutcome(data["error"])
                 raise ValueError(data["error"])
             return data["result"]
+        except (json.JSONDecodeError, KeyError, TypeError, AttributeError):
+            raise UnknownOutcome(
+                "Invalid Bridge reply. Inspect before retry."
+            ) from None
 
 
 READS = {

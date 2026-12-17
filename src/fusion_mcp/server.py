@@ -218,7 +218,7 @@ def definitions(mode):
 def create(cfg):
     app = Server(
         "fusion-design",
-        version="0.2.0",
+        version="0.3.0",
         instructions="FormFusion for Autodesk Fusion. Use fusion_status then fusion_capabilities. Existing-design writes need document_id. Units mm/deg. Check geometry after changes. Read fusion_knowledge SKILL.md for workflow.",
     )
     engine = Engine(cfg)

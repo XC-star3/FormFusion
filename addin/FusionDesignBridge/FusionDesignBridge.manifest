@@ -4,7 +4,7 @@
  "id": "9957edb4-4a05-42e6-94ab-5fb6ab1c9bf0",
  "author": "FormFusion",
  "description": {"": "FormFusion Bridge for Autodesk Fusion — authenticated local access to modeling and project data"},
- "version": "0.2.0",
+ "version": "0.3.0",
  "runOnStartup": true,
  "supportedOS": "windows|mac",
  "editEnabled": true

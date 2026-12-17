@@ -3,11 +3,18 @@
 from .workflows import mm
 
 
-async def build_plate(bridge, p, doc):
-    async def call(tool, action, **args):
+async def build_plate(runner, p, prefix="plate"):
+    seq = 0
+
+    def row(tool, action, **args):
+        nonlocal seq
+        seq += 1
         if "component" in p:
             args["component"] = p["component"]
-        return await bridge.call(tool, action, args, doc)
+        return (f"{prefix}.{seq}.{tool}.{action}", tool, action, args)
+
+    async def call(tool, action, **args):
+        return (await runner.run([row(tool, action, **args)]))[0]
 
     params = {x["name"]: x for x in await call("parameters", "list")}
 
@@ -35,8 +42,8 @@ async def build_plate(bridge, p, doc):
         origin = (await call("sketch", "describe", sketch=token))["points"][0]["token"]
         return token, origin
 
-    async def dim(sketch, origin, pt, axis, value, text):
-        return await call(
+    def dim(sketch, origin, pt, axis, value, text):
+        return row(
             "dimensions",
             "distance",
             sketch=sketch,
@@ -61,8 +68,12 @@ async def build_plate(bridge, p, doc):
         except ValueError as exc:
             if "OVER_CONSTRAINT" not in str(exc):
                 raise
-    for axis, k in (("x", "length"), ("y", "width")):
-        await dim(base, o, ls[1]["endSketchPoint"], axis, p[k], [L + 2, W + 2])
+    await runner.run(
+        [
+            dim(base, o, ls[1]["endSketchPoint"], axis, p[k], [L + 2, W + 2])
+            for axis, k in (("x", "length"), ("y", "width"))
+        ]
+    )
     ext = await call(
         "feature", "extrude", sketch=base, distance=p["thickness"], name="Extrude_Base"
     )
@@ -70,27 +81,34 @@ async def build_plate(bridge, p, doc):
     if "hole_diameter" in p:
         plane = await call("construction", "plane", plane="XY", distance=p["thickness"])
         hs, o = await sketch("Sketch_HolePositions", plane["token"])
-        pts = []
+        coords = []
 
         def expr(v):
             return f"{v} mm" if isinstance(v, (int, float)) else v
 
-        for idx, (rx, ry) in enumerate(((0, 0), (1, 0), (1, 1), (0, 1)), 1):
+        for rx, ry in ((0, 0), (1, 0), (1, 1), (0, 1)):
             x, y = L - margin if rx else margin, W - margin if ry else margin
-            pt = (
-                await call(
+            coords.append((x, y, rx, ry))
+        points = await runner.run(
+            [
+                row(
                     "sketch_geometry",
                     "point",
                     sketch=hs,
                     point=[x + idx * 0.21, y + idx * 0.37],
                 )
-            )["entities"][0]["token"]
+                for idx, (x, y, _, _) in enumerate(coords, 1)
+            ]
+        )
+        pts = [point["entities"][0]["token"] for point in points]
+        dimensions = []
+        for pt, (x, y, rx, ry) in zip(pts, coords, strict=True):
             for axis, k, far in (("x", "length", rx), ("y", "width", ry)):
                 value = expr(p["hole_margin"])
                 if far:
                     value = f"({expr(p[k])}) - ({value})"
-                await dim(hs, o, pt, axis, value, [x + 2, y + 2])
-            pts.append(pt)
+                dimensions.append(dim(hs, o, pt, axis, value, [x + 2, y + 2]))
+        await runner.run(dimensions)
         # Fusion HoleFeature's positive direction cuts into the part from this datum.
         await call(
             "hole",

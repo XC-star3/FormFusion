@@ -19,6 +19,7 @@ class Settings(BaseModel):
     native_port: int = 27182
     bridge_port: int = 27184
     http_port: int = 27183
+    segment_size: int = Field(6, ge=1, le=8)
     timeout: float = Field(45, gt=0, le=600)
 
     @model_validator(mode="after")

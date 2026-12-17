@@ -6,6 +6,7 @@ from pathlib import Path
 import adsk.core as c
 
 from ..services.references import require, unique
+from ..timing import measure
 
 
 def view(ctx, a, p):
@@ -58,7 +59,7 @@ def capture(ctx, a, p):
         view(ctx, p["view"], p)
     w, h = [int(p.get(k, v)) for k, v in (("width", 1200), ("height", 900))]
     require(32 <= min(w, h) and max(w, h) <= 4096, "Invalid size")
-    with tempfile.TemporaryDirectory() as folder:
+    with measure("capture_ms"), tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / "viewport.png"
         require(
             ctx.app.activeViewport.saveAsImageFile(str(path), w, h), "Capture failed"

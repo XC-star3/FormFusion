@@ -2,6 +2,7 @@ import adsk.core as c
 import adsk.fusion as f
 
 from ..services.references import expr, ref, require, unique, val, xyz
+from ..timing import measure as timed
 from . import data
 from .assembly import joint, occurrence_info
 
@@ -63,7 +64,8 @@ def parameters(ctx, a, p):
                 p["name"], val(p["value"], unit), unit, p.get("comment", "")
             )
         require(param, "Parameter rejected")
-        require(ctx.d.computeAll(), "Recompute failed")
+        with timed("recompute_ms"):
+            require(ctx.d.computeAll(), "Recompute failed")
     if a == "list":
         items = ctx.d.allParameters if p.get("all") else ctx.d.userParameters
     else:

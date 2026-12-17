@@ -3,6 +3,7 @@ from pathlib import Path
 
 import adsk.core
 
+from . import segments
 from .handlers import assembly as asm
 from .handlers import data, output
 from .handlers import features as ft
@@ -72,10 +73,13 @@ def execute(tool, action, params, document_id=None):
     if tool == "status":
         return {
             "version": app.version,
+            "segment_limit": 8,
             "document_id": current,
             "handlers": sorted(HANDLERS),
-            "bridge_version": "0.2.0",
+            "bridge_version": "0.3.0",
         }
+    if (tool, action) == ("segment", "run"):
+        return segments.run(params, document_id, execute)
     require(
         tool in HANDLERS and action in ACTIONS[tool], "Unsupported Bridge operation"
     )
