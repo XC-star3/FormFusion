@@ -43,6 +43,10 @@ uv run ruff check src scripts addin tests
 .\.venv\Scripts\python.exe tests\fusion\desktop_data.py
 ```
 
+### 工程工作流
+
+运行 [engineering_live.py](../tests/fusion/engineering_live.py) 新建四个未保存设计，在真实 stdio 会话内改参并核对约束、孔位、体积、关节和局部干涉，向 `.local` 下的新目录导出 STEP。`gallery.py` 另测八个示例在同一混合文档中的行为。工艺审查器位于 [dfm.py](../src/fusion_mcp/dfm.py)，离线输入和实际文档参数共用相同计算。新增规则需写明适用工艺、计量单位、触发边界和依据，覆盖临界值及无效输入。
+
 ### 增量对照
 
 运行 [feedback_live.py](../tests/fusion/feedback_live.py) 会新建一份未保存安装板。测试通过 stdio 读取两次完整尺寸，核对单次孔径调整的增量、特征归属和图像顺序。旧版 Bridge 未提供归属时仅验证任务提示。实现见 [feedback.py](../src/fusion_mcp/feedback.py)。

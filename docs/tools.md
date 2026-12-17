@@ -2,7 +2,7 @@
 
 [项目首页](../README.md) · [示例任务](#示例任务) · [接口索引](#接口索引) · [兼容性与实测](test-report.md)
 
-所有客户端通过 MCP tools/list 查询输入。工具名采用 fusion_ 前缀。standard 为 47 个工具，full 额外提供受限的 fusion_native 及更多字段说明。compact 保留状态、能力、知识、批任务、任务管理和 fusion_call。精简模式下调用 fusion_call 时增加 tool 字段，例如 "inspect"。
+所有客户端通过 MCP tools/list 查询输入。工具名采用 fusion_ 前缀。standard 为 48 个工具，full 额外提供受限的 fusion_native 及更多字段说明。compact 保留状态、能力、知识、批任务、任务管理和 fusion_call。精简模式下调用 fusion_call 时增加 tool 字段，例如 "inspect"。
 
 ## 单步调用
 
@@ -48,7 +48,7 @@
 
 ## 批处理
 
-fusion_batch 的 params 直接使用示例 JSON 内容。action=check 做结构和前向引用检查，不执行 Fusion，也不保证几何可行。action=run 默认在独立新文档执行，指定 document_id 才会向已有文档写入。要在同一文档建多个零件使用 intent=hybrid。批处理依赖 Bridge，以保持引用稳定。
+fusion_batch 的 params 直接使用示例 JSON 内容。action=check 离线校验引用、排列参数依赖、拒绝循环，并返回可求值安装板的预期体积、孔心及边缘余量。需要 Fusion 求值的尺寸会标为 deferred。其他几何仍需实机验证。action=run 默认在独立新文档执行，指定 document_id 才会向已有文档写入。要在同一文档建多个零件使用 intent=hybrid。批处理依赖 Bridge，以保持引用稳定。
 
 ```json
 {
@@ -64,6 +64,36 @@ fusion_batch 的 params 直接使用示例 JSON 内容。action=check 做结构�
 
 units 指批任务中用户参数的默认单位，普通步骤坐标仍按 mm 处理。复合板件接受正长度数值、带单位长度或已存在的长度参数名。以 @步骤名.字段.序号 引用结果。步骤上限 100。background=true 返回 task_id，通过 fusion_task.get 查询。取消只阻止尚未执行的步骤。遇到 partial、unknown 时检查 done、step、document_id、实际时间线及几何。已有设计的批任务及关键修改会记录本地检查快照。快照不能复原设计。
 
+## 工程预检与改参复核
+
+`fusion_dfm.check` 可离线使用。传入 1–80 个有唯一 id 的检查项，长度默认 mm，也可以写 cm 或 in。输入公差以对称的单边偏差绝对值表示，间隙为直径间隙。`features` 中的项目由调用方声明。它不扫描任意模型猜测加工特征。
+
+| 工艺 | kind | 输入与结果 |
+|---|---|---|
+| cnc | hole | diameter、depth，可选 edge_distance、blind、stock_thickness、thread_depth、side。给出深径比、侧壁与底壁余量、有效螺纹的剩余空间 |
+| cnc | pocket | depth、inside_radius、cutter_diameter，可选 reach、width、floor_radius。核对立壁内角、腔宽、刀具可达长度和底部过渡 |
+| fdm | wall | thickness、line_width、perimeters，可选 load 和 support_access。估算并排走线余量、跨层受力及支撑移除风险 |
+| fdm | coupon | nominal、measured、target、axis 与 surface。按内孔或外形分别给出固定和比例修正的候选尺寸 |
+| 两者 | fit | bore、shaft、bore_tolerance、shaft_tolerance，可选 required_clearance。返回最坏情况最小与最大直径间隙 |
+
+```json
+{"name":"fusion_dfm","arguments":{"action":"check","params":{"process":"fdm","features":[{"id":"side_wall","kind":"wall","thickness":1.2,"line_width":0.45,"perimeters":3,"load":"across_layers"}]}}}
+```
+
+手动复核 `findings`。`review_count=0` 只表示已输入的项目未触发提示。`profile` 默认为 generic。可选 quanzhou-2026-08 仅筛查供应商特定版本的部分孔类规则。详见 [CNC](../skills/fusion-design/references/manufacturing.md) 和 [FDM](../skills/fusion-design/references/3d-printing.md) 示例。
+
+`fusion_dfm.inspect` 要求 document_id，允许用 `$名称` 从当前设计绑定用户长度参数。修改后重新调用。下面的 `edge_distance` 仅适用于孔心投影落在直边范围内的示例板，圆角区域请使用实际最近边界。将本例的 params 作为批任务顶层的 `review` 时，check 会基于任务内数值型或带单位的长度预检，run 成功后还会按 Fusion 返回的参数重新计算。表达式参数请改在建模后用 inspect。工艺提示不会改写模型。
+
+```json
+{"name":"fusion_dfm","arguments":{"action":"inspect","document_id":"<当前文档>","params":{"process":"cnc","features":[{"id":"mount","kind":"hole","diameter":"$hole_diameter","depth":"$plate_thickness","edge_distance":"$hole_margin"}]}}}
+```
+
+`fusion_plate.verify` 面向从原点沿 +Z 拉伸的矩形板。传唯一实体引用和预期尺寸或用户参数名，此处参数名不带 `$`。读取 `matches` 和各项 `checks`；调用成功后仍可能存在偏差。带额外沉孔、槽、拔模或旋转的零件需要单独验收。
+
+```json
+{"name":"fusion_plate","arguments":{"action":"verify","document_id":"<当前文档>","params":{"body":"<当前实体 token>","length":"plate_length","width":"plate_width","thickness":"plate_thickness","hole_diameter":"hole_diameter","hole_margin":"hole_margin","corner_radius":"corner_radius"}}}
+```
+
 ## 示例任务
 
 工程知识由 [fusion-design](../skills/fusion-design/SKILL.md) 集中维护。支持 Agent Skills 的客户端可以直接加载该目录，其他客户端可读取 `fusion://knowledge/SKILL.md`、调用 `fusion_knowledge` 或将 `request` 传给 `fusion_design` 提示词。客户端规则见 [integrations](../integrations)，合并时保留现有项目指令。
@@ -75,7 +105,7 @@ units 指批任务中用户参数的默认单位，普通步骤坐标仍按 mm �
 - [L 形支架](../skills/fusion-design/examples/bracket.json)、[外壳](../skills/fusion-design/examples/enclosure.json) 展示开孔和抽壳。
 - [转轴装配](../skills/fusion-design/examples/assembly.json) 展示混合设计、实例接地和旋转关节。
 
-安装板和立方体适合检查完全约束。其他示例重点展示几何和装配操作，部分草图仍有自由度。
+安装板、立方体、法兰、外壳和转轴装配适合检查完全约束。其余示例重点展示几何操作，部分草图仍有自由度。
 
 **建议测试提示词**
 
@@ -239,6 +269,10 @@ Additional options — negative participants
 
 `get body`
 
+### fusion_dfm
+
+`check process features ?profile` · `inspect process features ?profile`
+
 ### fusion_validate
 
 `check`
@@ -265,7 +299,7 @@ Additional options — negative participants
 
 ### fusion_batch
 
-`run steps ?parameters ?units ?version ?name ?background ?intent` · `check steps ?parameters ?units ?version ?name ?background ?intent`
+`run steps ?parameters ?units ?version ?name ?background ?intent ?review` · `check steps ?parameters ?units ?version ?name ?background ?intent ?review`
 
 ### fusion_task
 
@@ -281,7 +315,7 @@ Additional options — negative participants
 
 ### fusion_plate
 
-`create length width thickness ?hole_margin ?hole_diameter ?corner_radius ?name`
+`create length width thickness ?hole_margin ?hole_diameter ?corner_radius ?name` · `verify body length width thickness ?hole_margin ?hole_diameter ?corner_radius`
 
 ### fusion_native
 

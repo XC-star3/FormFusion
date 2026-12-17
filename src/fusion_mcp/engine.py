@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 
 from filelock import FileLock, Timeout
 
-from . import api_docs
+from . import api_docs, dfm
 from .backends import (
     Bridge,
     Native,
@@ -21,9 +21,9 @@ from .catalog import DATA_SPECS, GROUPS, OPS, SPECS, Request, validate, writes
 from .config import HOME
 from .feedback import feedback, observe, recipe_links, scoped
 from .knowledge import entries, read
-from .plate import build_plate
+from .plate import build_plate, plan_plate, preflight, verify_plate
 from .project_ids import bridge_project
-from .workflows import compile_batch, substitute
+from .workflows import compile_batch, literal_lengths, parameter_units, substitute
 
 
 def uid():
@@ -128,12 +128,19 @@ class Engine:
                     via.append("local-definitions")
                 if (
                     t in ("status", "capabilities", "task", "knowledge")
-                    or t == "batch"
+                    or t in ("batch", "dfm")
                     and a == "check"
+                    or t == "dfm"
+                    and "parameters" in handlers
                     or (t in ("snapshot", "batch", "compare") and "inspect" in handlers)
                 ):
                     via.append("core")
-                if (t in handlers or t == "plate" and "feature" in handlers) and (
+                if (
+                    t in handlers
+                    or t == "plate"
+                    and {"parameters", "properties", "geometry"} <= set(handlers)
+                    and (a == "verify" or "feature" in handlers)
+                ) and (
                     t,
                     a,
                 ) not in [("inspect", "timeline"), ("inspect", "licensing")]:
@@ -253,6 +260,26 @@ class Engine:
             raise Unavailable(
                 "Native integer tokens cannot be used by Bridge. Re-select geometry."
             )
+        if t == "dfm":
+            if not doc:
+                raise ValueError("Pass document_id for live parameter review")
+            values = dfm.parameters_mm(
+                await self.bridge.call("parameters", "list", {}, doc)
+            )
+            return "bridge", dict(dfm.evaluate(p, values), document_id=doc)
+        if t == "plate" and a == "verify":
+            if not doc:
+                raise ValueError("Pass document_id for plate verification")
+            values = dfm.parameters_mm(
+                await self.bridge.call("parameters", "list", {}, doc)
+            )
+            plan = plan_plate(p, values)
+            args = {k: p[k] for k in ("component", "body") if k in p}
+            body = await self.bridge.call("properties", "get", args, doc)
+            faces = await self.bridge.call(
+                "geometry", "faces", dict(args, body=body["token"]), doc
+            )
+            return "bridge", verify_plate(plan, body, faces)
         if t == "plate":
             runner = await Runner.create(self.bridge, doc, self.cfg.segment_size)
             return "bridge", await build_plate(runner, p)
@@ -271,7 +298,7 @@ class Engine:
                     self.bridge, p["project_id"], p.get("hub_id")
                 )
                 p = dict(p, project_id=project_id)
-        return "bridge", await self.bridge.call(t, a, p, doc)
+        return "bridge", await self.bridge.call(t, a, parameter_units(t, a, p), doc)
 
     async def checkpoint(self, doc):
         # Only retain reviewable state, not a serialized CAD document.
@@ -299,11 +326,17 @@ class Engine:
 
     async def batch(self, r, session):
         steps = compile_batch(r.params)
+        lengths = literal_lengths(r.params)
+        plans = preflight(steps, lengths)
+        review = r.params.get("review")
+        report = dfm.evaluate(review, lengths) if review is not None else None
         if r.action == "check":
             return {
                 "valid": True,
                 "steps": [[key, t, a] for key, t, a, _ in steps],
-                "validation": "structure only",
+                "validation": "contracts, parameter order and resolvable plate geometry",
+                "plates": plans,
+                "review": report,
             }
         if self.cfg.backend == "native":
             raise Unavailable("Batch requires FusionDesignBridge for stable references")
@@ -316,6 +349,7 @@ class Engine:
             "total": len(steps),
             "document_id": r.document_id,
             "created": time.time(),
+            "preflight": report,
         }
         save("tasks", key, record)
 
@@ -384,6 +418,12 @@ class Engine:
                     record["state"] = (
                         "completed" if record["validation"]["healthy"] else "partial"
                     )
+                    if review is not None:
+                        record["step"] = "review"
+                        live = dfm.parameters_mm(
+                            await self.bridge.call("parameters", "list", {}, doc)
+                        )
+                        record["review"] = dfm.evaluate(review, live)
                     record["recipe_links"] = recipe_links(steps)
                     record.pop("step")
             except BatchCancelled:
@@ -421,6 +461,8 @@ class Engine:
         a = r.action or next(iter(OPS[t]))
         p = r.params
         validate(t, a, p)
+        if t == "dfm" and a == "check":
+            return "core", dfm.evaluate(p)
         if t == "knowledge":
             return "core", sorted(entries()) if a == "list" else read(p["topic"])
         if t == "task":

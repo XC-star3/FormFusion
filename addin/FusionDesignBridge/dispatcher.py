@@ -77,7 +77,7 @@ def execute(tool, action, params, document_id=None):
             "parameter_owners": True,
             "document_id": current,
             "handlers": sorted(HANDLERS),
-            "bridge_version": "0.4.0",
+            "bridge_version": "0.5.0",
         }
     if (tool, action) == ("segment", "run"):
         return segments.run(params, document_id, execute)

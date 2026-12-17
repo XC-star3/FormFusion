@@ -15,7 +15,7 @@ GROUPS = {
     ),
     "assembly": set("component occurrence joint motion interference".split()),
     "review": set(
-        "inspect history geometry measure properties analyze validate view capture snapshot compare appearance export".split()
+        "dfm inspect history geometry measure properties analyze validate view capture snapshot compare appearance export".split()
     ),
     "system": set("status capabilities api_search knowledge batch task native".split()),
 }
@@ -76,17 +76,18 @@ SPECS = {
     "measure": "distance entities|angle entities|length entities|area entities|volume entities",
     "geometry": "select body entity ?filter ?expected_count|faces body|edges body|vertices body",
     "properties": "get body",
+    "dfm": "check process features ?profile|inspect process features ?profile",
     "validate": "check",
     "analyze": "summary",
     "appearance": "libraries|material body library name|appearance body library name|color body rgb",
     "view": "iso|front|top|left|right|back|bottom|fit|focus target|highlight entities",
     "capture": "get ?width ?height ?view",
     "export": "step path ?target|stl path ?target|3mf path ?target|f3d path ?target|dxf path sketch",
-    "batch": "run steps ?parameters ?units ?version ?name ?background ?intent|check steps ?parameters ?units ?version ?name ?background ?intent",
+    "batch": "run steps ?parameters ?units ?version ?name ?background ?intent ?review|check steps ?parameters ?units ?version ?name ?background ?intent ?review",
     "task": "get task_id|cancel task_id|list",
     "snapshot": "take ?view ?width ?height ?measure|get snapshot_id ?sections",
     "compare": "diff before ?after|delta before ?after ?images ?sections",
-    "plate": "create length width thickness ?hole_margin ?hole_diameter ?corner_radius ?name",
+    "plate": "create length width thickness ?hole_margin ?hole_diameter ?corner_radius ?name|verify body length width thickness ?hole_margin ?hole_diameter ?corner_radius",
     "native": "schema tool|read queryType ?arguments|create featureType object|update featureType modifications",
 }
 OPTIONS = {
@@ -108,6 +109,7 @@ READ = {
     "geometry",
     "properties",
     "validate",
+    "dfm",
     "analyze",
     "interference",
     "snapshot",
@@ -127,6 +129,7 @@ def writes(t, a):
             "describe",
             "libraries",
             "read",
+            "verify",
             "schema",
             "check",
             "search",
@@ -163,6 +166,7 @@ def validate(t, a, p):
         "document",
         "snapshot",
         "compare",
+        "dfm",
     }:
         allowed.add("component")
     if t in {
@@ -238,6 +242,13 @@ def validate(t, a, p):
             raise ValueError("Non-finite value")
     if p.get("intent", "part") not in ("part", "hybrid", "assembly"):
         raise ValueError("Invalid design intent")
+    if t == "parameters" and "value" in p:
+        if type(p["value"]) not in (int, float, str) or not str(p["value"]).strip():
+            raise ValueError("Use a number or Fusion expression")
+        if "unit" in p and (not isinstance(p["unit"], str) or len(p["unit"]) > 50):
+            raise ValueError("Invalid unit")
+    if t == "batch" and "review" in p and not isinstance(p["review"], dict):
+        raise ValueError("review must be an object")
     if t == "plate" and ("hole_diameter" in p) != ("hole_margin" in p):
         raise ValueError("Specify both hole_diameter and hole_margin")
     if (

@@ -1,6 +1,66 @@
+import math
 import re
+from graphlib import CycleError, TopologicalSorter
 
 from .catalog import DATA_SPECS, OPS, validate
+
+
+def parameter_units(tool, action, params):
+    """Bridge updates otherwise interpret a number in the existing display unit."""
+    if (
+        tool != "parameters"
+        or action not in ("set", "update")
+        or not params.get("unit")
+    ):
+        return params
+    value = params["value"]
+    if (
+        type(value) in (int, float)
+        or isinstance(value, str)
+        and re.fullmatch(r"[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?", value.strip())
+    ):
+        return dict(params, value=f"{value} {params['unit']}")
+    return params
+
+
+def ordered_parameters(values):
+    """Only declared names form graph edges. Fusion remains the expression evaluator."""
+    graph = TopologicalSorter()
+    for key, v in values.items():
+        if not re.fullmatch("[A-Za-z_][A-Za-z_0-9]*", key):
+            raise ValueError("Invalid parameter: " + key)
+        value = v.get("value") if isinstance(v, dict) else v
+        if type(value) not in (str, int, float) or not str(value).strip():
+            raise ValueError("Expected number or expression for " + key)
+        tokens = re.findall(r"\b[A-Za-z_]\w*\b(?!\s*\()", str(value))
+        graph.add(key, *(name for name in dict.fromkeys(tokens) if name in values))
+    try:
+        return list(graph.static_order())
+    except CycleError as exc:
+        raise ValueError(
+            "Circular parameter dependency: " + " -> ".join(exc.args[1])
+        ) from None
+
+
+def literal_lengths(params):
+    values = {}
+    for name, item in params.get("parameters", {}).items():
+        spec = item if isinstance(item, dict) else {"value": item}
+        unit = spec.get("unit", params.get("units", "mm"))
+        if unit not in ("mm", "cm", "in", "inch"):
+            continue
+        value = spec["value"]
+        try:
+            if type(value) in (int, float):
+                value = (
+                    float(value) * {"mm": 1, "cm": 10, "in": 25.4, "inch": 25.4}[unit]
+                )
+            elif re.fullmatch(r"\s*[+-]?(?:\d+\.?\d*|\.\d+)\s*", str(value)):
+                value = f"{value} {unit}"
+            values[name] = mm(value)
+        except ValueError:
+            continue
+    return values
 
 
 def compile_batch(p):
@@ -17,11 +77,11 @@ def compile_batch(p):
     ):
         raise ValueError("Expected 1–100 steps and at most 100 parameters")
     steps = []
-    for k, v in values.items():
-        if not re.fullmatch("[A-Za-z_][A-Za-z_0-9]*", k):
-            raise ValueError("Invalid parameter: " + k)
+    for k in ordered_parameters(values):
+        v = values[k]
         if isinstance(v, dict):
             args = dict(v, name=k)
+            args.setdefault("unit", unit)
         else:
             args = {"name": k, "value": v, "unit": unit}
         validate("parameters", "set", args)
@@ -62,6 +122,7 @@ def compile_batch(p):
             in (
                 "document",
                 "native",
+                "dfm",
                 "batch",
                 "task",
                 "snapshot",
@@ -73,7 +134,7 @@ def compile_batch(p):
                 "capture",
                 "history",
             )
-            or a == "delete"
+            or a in ("delete", "verify")
         ):
             raise ValueError("Not a batch operation: " + op)
         if t == "inspect" and "sections" in row:
@@ -120,9 +181,14 @@ def diff(before, after):
 
 
 def mm(x):
+    if type(x) in (int, float) and math.isfinite(x):
+        return float(x)
     if isinstance(x, bool):
         raise ValueError("Expected a length")
     m = re.fullmatch(r"\s*([+-]?(?:\d+\.?\d*|\.\d+))\s*(mm|cm|in|inch)?\s*", str(x))
     if not m:
         raise ValueError("Expected numeric length")
-    return float(m[1]) * {None: 1, "mm": 1, "cm": 10, "in": 25.4, "inch": 25.4}[m[2]]
+    length = float(m[1]) * {None: 1, "mm": 1, "cm": 10, "in": 25.4, "inch": 25.4}[m[2]]
+    if not math.isfinite(length):
+        raise ValueError("Non-finite length")
+    return length

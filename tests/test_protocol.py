@@ -37,6 +37,41 @@ async def contract(r, w):
             )
         } <= names
         assert (await s.call_tool("fusion_save", {"action": "save"})).isError
+        dimensions = {
+            "process": "fdm",
+            "features": [
+                dict(
+                    kind="wall",
+                    id="case",
+                    thickness="1 mm",
+                    line_width=0.45,
+                    perimeters=3,
+                )
+            ],
+        }
+        reply = await s.call_tool(
+            "fusion_dfm", {"action": "check", "params": dimensions}
+        )
+        assert not reply.isError
+        assert (
+            reply.structuredContent["result"]["features"]["case"]["metrics"][
+                "margin_mm"
+            ]
+            == -0.35
+        )
+        assert (
+            await s.call_tool("fusion_dfm", {"action": "inspect", "params": dimensions})
+        ).isError
+        reply = await s.call_tool(
+            "fusion_capabilities",
+            {"action": "list", "params": {"tool": "dfm", "detail": True}},
+        )
+        ops = reply.structuredContent["result"]["operations"]
+        assert list(ops) == ["dfm"] and ops["dfm"]["actions"] == [
+            {"action": "check", "via": ["core"]},
+            {"action": "inspect", "via": []},
+        ]
+        assert "Pocket" in ops["dfm"]["schema"]["$defs"]
         assert (
             await s.call_tool(
                 "fusion_files", {"action": "list", "params": {"limit": 101}}

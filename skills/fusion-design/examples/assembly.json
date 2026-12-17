@@ -3,6 +3,12 @@
   "units": "mm",
   "name": "assembly",
   "intent": "hybrid",
+  "parameters": {
+    "pedestal_diameter": 40,
+    "pedestal_thickness": 5,
+    "rotor_diameter": 10,
+    "rotor_length": 25
+  },
   "steps": [
     {
       "id": "base",
@@ -15,50 +21,86 @@
       "name": "Rotor"
     },
     {
+      "id": "base_profile",
       "operation": "sketch.create",
-      "component": "@base.path",
-      "name": "Profile"
+      "name": "Profile",
+      "component": "@base.path"
     },
     {
-      "id": "outer",
+      "id": "base_profile_ref",
+      "operation": "sketch.describe",
+      "sketch": "@base_profile.token",
+      "component": "@base.path"
+    },
+    {
+      "id": "base_profile_circle",
       "operation": "sketch_geometry.circle",
-      "sketch": "Profile",
-      "center": [
-        0,
-        0
-      ],
+      "center": "@base_profile_ref.points.0.token",
       "radius": 20,
+      "sketch": "@base_profile.token",
+      "component": "@base.path"
+    },
+    {
+      "operation": "dimensions.diameter",
+      "entities": [
+        "@base_profile_circle.entities.0.token"
+      ],
+      "text": [
+        23,
+        23
+      ],
+      "value": "$pedestal_diameter",
+      "sketch": "@base_profile.token",
       "component": "@base.path"
     },
     {
       "id": "body",
       "operation": "feature.extrude",
-      "distance": 5,
-      "sketch": "Profile",
+      "distance": "$pedestal_thickness",
+      "sketch": "@base_profile.token",
       "component": "@base.path",
-      "negative": true
+      "negative": true,
+      "name": "Pedestal"
     },
     {
+      "id": "axis_profile",
       "operation": "sketch.create",
-      "component": "@shaft.path",
-      "name": "AxisProfile"
+      "name": "AxisProfile",
+      "component": "@shaft.path"
     },
     {
-      "id": "ax",
+      "id": "axis_profile_ref",
+      "operation": "sketch.describe",
+      "sketch": "@axis_profile.token",
+      "component": "@shaft.path"
+    },
+    {
+      "id": "axis_profile_circle",
       "operation": "sketch_geometry.circle",
-      "sketch": "AxisProfile",
-      "center": [
-        0,
-        0
-      ],
+      "center": "@axis_profile_ref.points.0.token",
       "radius": 5,
+      "sketch": "@axis_profile.token",
+      "component": "@shaft.path"
+    },
+    {
+      "operation": "dimensions.diameter",
+      "entities": [
+        "@axis_profile_circle.entities.0.token"
+      ],
+      "text": [
+        8,
+        8
+      ],
+      "value": "$rotor_diameter",
+      "sketch": "@axis_profile.token",
       "component": "@shaft.path"
     },
     {
       "operation": "feature.extrude",
       "component": "@shaft.path",
-      "sketch": "AxisProfile",
-      "distance": 25
+      "sketch": "@axis_profile.token",
+      "distance": "$rotor_length",
+      "name": "Pivot_Shaft"
     },
     {
       "operation": "occurrence.ground",

@@ -2,7 +2,7 @@
 
 from .backends import UnknownOutcome
 from .catalog import validate
-from .workflows import substitute
+from .workflows import parameter_units, substitute
 
 
 class BatchCancelled(Exception):
@@ -87,5 +87,5 @@ def resolved_group(steps, results, limit):
             if not rows:
                 raise
             break
-        rows.append((name, t, a, args))
+        rows.append((name, t, a, parameter_units(t, a, args)))
     return rows

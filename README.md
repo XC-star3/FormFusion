@@ -45,7 +45,7 @@ FormFusion 是以 **Autodesk Fusion 为主设计环境**的 MCP + Skill 系统�
 ```
 
 1. **启用桌面连接。** 启动并登录 Fusion，在「首选项 → 常规 → API」启用 Fusion MCP Server。在「实用程序 → 脚本和加载项」确认 `FusionDesignBridge` 正在运行。若安装时 Fusion 已打开，停止后重新运行该加载项。
-2. **检查连接。** 运行 `.\scripts\doctor.ps1`。同时看到 `native connected` 和 `bridge connected` 时可使用两个后端。v0.4.0 的 Bridge 注册 38 个处理模块，官方工具数由当前版本和许可决定。
+2. **检查连接。** 运行 `.\scripts\doctor.ps1`。同时看到 `native connected` 和 `bridge connected` 时可使用两个后端。v0.5.0 的 Bridge 注册 38 个处理模块，官方工具数由当前版本和许可决定。
 3. **选择客户端。** 只配置实际使用的客户端，或手动导入模板。重载客户端的 MCP 连接后，先调用 `fusion_status`，再调用 `fusion_capabilities`。
 4. **第一次试用建议只读。** “列出 Fusion 当前 Hub 的项目，显示前 10 个。不要打开或修改任何设计。” 再让 AI 按项目列出根目录文件和子文件夹。
 
@@ -126,7 +126,7 @@ flowchart TB
 | PrusaSlicer 切片 | 导出 3MF 或 STL，记录外形尺寸 | 核对尺寸、摆放方向和切片预览 |
 | AutoCAD 制图、Mastercam 工艺准备 | 按用途导出草图 DXF 或实体 STEP | 分别完成制图或工艺验证，检查轮廓、基准和版本 |
 
-**当前能力**　v0.4.0 提供 Fusion 侧文件导入、导出和[协作指引](skills/fusion-design/references/interoperability.md)。外部步骤由相应软件、已接入的工具或人工完成。导出成功只证明文件已生成，接收端的执行结果需单独验证。具体计划见[协作路线](docs/roadmap.md#跨软件协作)。
+**当前能力**　v0.5.0 提供 Fusion 侧文件导入、导出和[协作指引](skills/fusion-design/references/interoperability.md)。外部步骤由相应软件、已接入的工具或人工完成。导出成功只证明文件已生成，接收端的执行结果需单独验证。具体计划见[协作路线](docs/roadmap.md#跨软件协作)。
 
 ## 桌面数据工具
 
@@ -181,6 +181,8 @@ flowchart TB
 
 ## 建模能力与工作流
 
+**v0.5.0 工程评审**　`fusion_batch.check` 检查依赖、循环引用和四孔板的圆角破边风险。`fusion_dfm.check` 可离线评审 CNC 孔与型腔、FDM 壁厚与试片、孔轴间隙。改参后用 `fusion_dfm.inspect` 读回用户参数，再用 `fusion_plate.verify` 对照板件几何。[输入示例与范围](docs/tools.md#工程预检与改参复核)
+
 用 `fusion_capabilities.list` 的 `group` 按需发现工具。改参前用 `fusion_snapshot.take` 采集尺寸，改后用 `fusion_compare.delta` 查看变化、受影响特征和可选的同视角截图。见[增量验收](docs/tools.md#按需发现和增量验收)。
 
 Bridge 复用本机连接，按依赖分段执行批任务。用 `fusion_task.get` 查看 `last_done`、`last_operation` 和下一步 `step`。旧插件自动逐条执行。
@@ -221,7 +223,7 @@ segment_size = 6
 ```
 
 - `backend` 可选 `auto`、`native`、`bridge`。只用官方后端时，无法使用插件提供的完整目录、版本、导入和参数化批处理。只用插件时，可按目录查文件，无法使用官方全局搜索。
-- `mode` 可选 `compact`（6 个入口，通过 `fusion_call` 分派）、`standard`（47 个工具）和 `full`（48 个工具，增加受限的 `fusion_native`）。
+- `mode` 可选 `compact`（6 个入口，通过 `fusion_call` 分派）、`standard`（48 个工具）和 `full`（49 个工具，增加受限的 `fusion_native`）。
 - 三个端口必须不同。修改官方端口时同步调整 Fusion 首选项。修改加载项端口后重新安装并重载插件。`timeout` 为服务等待秒数，耗时操作超时后先查实际状态。
 
 | 任务 | PowerShell 命令及影响 |
@@ -247,6 +249,8 @@ segment_size = 6
 - 当前面向 Windows 桌面。未提供完整 CAM、CAE、工程图自动化、云端无界面建模或跨机器实时协作。
 
 ## 验证与开发
+
+v0.5.0 在 Fusion 2707.1.23 完成安装板、法兰、外壳和转轴装配的改参回归，四者均全约束并导出 STEP。另在混合文档中跑通 8 个示例。[实测报告](docs/test-report.md)列出尺寸、运动姿态与验证范围。
 
 在 Fusion 2707.1.23 上，v0.2.0 实测可读取 2 个 Hub，当前 Hub 的 29 个项目在两个桌面后端逐一匹配。真实 stdio 请求验证了父子目录、文件分页和历史版本查询。**没有在用户项目中执行保存或另存**。导入和打开操作的本轮验证使用模拟对象。各品牌客户端的配置测试与真实 AI 端到端验收分开记录。
 
@@ -309,7 +313,7 @@ Install Autodesk Fusion, Python 3.12 and [uv](https://docs.astral.sh/uv/). Choos
 ```
 
 1. **Enable the desktop backends.** Sign in to Fusion and enable Fusion MCP Server under Preferences → General → API. In Utilities → Scripts and Add-Ins, check that `FusionDesignBridge` is running. If Fusion was open during installation, stop and start the add-in.
-2. **Check the connection.** Run `.\scripts\doctor.ps1`. Look for `native connected` and `bridge connected`. Bridge v0.4.0 registers 38 handlers. Autodesk's tool list depends on the Fusion build and license.
+2. **Check the connection.** Run `.\scripts\doctor.ps1`. Look for `native connected` and `bridge connected`. Bridge v0.5.0 registers 38 handlers. Autodesk's tool list depends on the Fusion build and license.
 3. **Connect your client.** Configure the clients you use or import a generated template. Reload the MCP connection, then call `fusion_status` and `fusion_capabilities`.
 4. **Start with a read-only request.** Try “List the first ten projects in the active Fusion hub. Leave all designs closed and unchanged.” Then ask for the files and subfolders at the root of a project.
 
@@ -390,7 +394,7 @@ For an electronics enclosure, define the wall thickness, hole positions and asse
 | Slice in PrusaSlicer | Export 3MF or STL and record overall dimensions | Verify size, orientation and the slice preview |
 | Draft in AutoCAD or prepare work in Mastercam | Export a sketch as DXF or a solid as STEP | Check profiles, datums and revisions before drafting or process verification |
 
-**Current coverage.** v0.4.0 provides Fusion-side file import, export and [handoff guidance](skills/fusion-design/references/interoperability.md). A separate application, connected tool or human operator carries out the downstream work. Verify the receiving side independently before reporting success. See the [roadmap](docs/roadmap.md#english).
+**Current coverage.** v0.5.0 provides Fusion-side file import, export and [handoff guidance](skills/fusion-design/references/interoperability.md). A separate application, connected tool or human operator carries out the downstream work. Verify the receiving side independently before reporting success. See the [roadmap](docs/roadmap.md#english).
 
 ### Desktop data tools
 
@@ -448,6 +452,8 @@ Bridge stops if the destination already contains a file with that name. A respon
 
 ### Modeling capabilities and workflow
 
+**v0.5.0 design review**　`fusion_batch.check` checks dependencies, cycles and rounded plate clearances. Use `fusion_dfm.check` offline for CNC holes and pockets, FDM walls and coupons, or worst-case fits. After edits, bind `$parameter` values with `fusion_dfm.inspect` and compare measured plate geometry with `fusion_plate.verify`. Findings are advisory. Supplier checks are opt-in.
+
 Filter `fusion_capabilities.list` by `group`. Use `fusion_snapshot.take` with `measure=true` before editing and `fusion_compare.delta` afterwards for changed fields, feature owners and optional paired images.
 
 Bridge reuses local connections and batches resolved steps. Inspect `last_done`, `last_operation` and `step` with `fusion_task.get`. Older add-ins use individual calls.
@@ -488,7 +494,7 @@ segment_size = 6
 ```
 
 - `backend` accepts `auto`, `native` or `bridge`. Native-only mode lacks full folder browsing, version history, imports and parametric batches. Bridge-only mode supports folder searches but lacks the native global search index.
-- `mode` accepts `compact` (6 entry points including `fusion_call`), `standard` (47 tools) or `full` (48 tools including restricted `fusion_native` operations).
+- `mode` accepts `compact` (6 entry points including `fusion_call`), `standard` (48 tools) or `full` (49 tools including restricted `fusion_native` operations).
 - Assign three different ports. Match the native port in Fusion Preferences. After changing the Bridge port, rerun the installer and reload the add-in. The `timeout` value is in seconds. Check the actual state before retrying any timed-out operation.
 
 | Task | PowerShell command and effect |
@@ -514,6 +520,8 @@ Connect only trusted local clients. The HTTP service and Bridge listen on loopba
 - **Platform scope.** This release targets Windows desktop Fusion. Full CAM, CAE, drawing automation, headless cloud modeling and real-time collaboration across machines are outside its scope.
 
 ### Verification and development
+
+On Fusion 2707.1.23, v0.5.0 rebuilt and exported a plate, flange, enclosure and pivot assembly after parameter edits. All four had fully constrained sketches. All eight examples also ran in a shared hybrid design. See the [test report](docs/test-report.md) for measurements and limits.
 
 On Fusion 2707.1.23, v0.2.0 read two hubs and matched all 29 projects in the active hub across both desktop backends. Live stdio requests verified parent and child folders, file pagination and access to an earlier file version. **No save or Save As operation was performed in a user project.** Tests for opening and importing files used simulated objects. Client configuration tests are tracked separately from end-to-end tests with AI applications.
 

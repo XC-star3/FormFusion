@@ -2,6 +2,17 @@
   "version": "1.0",
   "units": "mm",
   "name": "flange",
+  "parameters": {
+    "flange_od": 80,
+    "flange_thickness": 8,
+    "pitch_diameter": 60,
+    "bolt_radius": "pitch_diameter / 2",
+    "bolt_diameter": 6,
+    "bolt_count": {
+      "value": 6,
+      "unit": ""
+    }
+  },
   "steps": [
     {
       "id": "profile",
@@ -9,51 +20,96 @@
       "name": "Profile"
     },
     {
-      "id": "outer",
+      "id": "profile_ref",
+      "operation": "sketch.describe",
+      "sketch": "@profile.token"
+    },
+    {
+      "id": "profile_circle",
       "operation": "sketch_geometry.circle",
-      "sketch": "Profile",
-      "center": [
-        0,
-        0
+      "center": "@profile_ref.points.0.token",
+      "radius": 40,
+      "sketch": "@profile.token"
+    },
+    {
+      "operation": "dimensions.diameter",
+      "entities": [
+        "@profile_circle.entities.0.token"
       ],
-      "radius": 40
+      "text": [
+        43,
+        43
+      ],
+      "value": "$flange_od",
+      "sketch": "@profile.token"
     },
     {
       "id": "body",
       "operation": "feature.extrude",
-      "distance": 8,
-      "sketch": "Profile"
+      "distance": "$flange_thickness",
+      "sketch": "@profile.token",
+      "name": "Flange_Base"
     },
     {
       "id": "datum",
       "operation": "construction.plane",
       "plane": "XY",
-      "distance": 8
+      "distance": "$flange_thickness"
     },
     {
+      "id": "bolt",
       "operation": "sketch.create",
       "name": "Bolt",
       "plane": "@datum.token"
     },
     {
-      "id": "center",
-      "operation": "sketch_geometry.point",
-      "sketch": "Bolt",
-      "point": [
+      "id": "bolt_ref",
+      "operation": "sketch.describe",
+      "sketch": "@bolt.token"
+    },
+    {
+      "id": "spoke",
+      "operation": "sketch_geometry.line",
+      "sketch": "@bolt.token",
+      "construction": true,
+      "start": "@bolt_ref.points.0.token",
+      "end": [
         30,
         0
       ]
     },
     {
+      "operation": "constraints.horizontal",
+      "sketch": "@bolt.token",
+      "entities": [
+        "@spoke.entities.0.token"
+      ]
+    },
+    {
+      "operation": "dimensions.distance",
+      "sketch": "@bolt.token",
+      "entities": [
+        "@bolt_ref.points.0.token",
+        "@spoke.entities.0.endSketchPoint"
+      ],
+      "text": [
+        15,
+        6
+      ],
+      "orientation": "x",
+      "value": "$bolt_radius"
+    },
+    {
       "id": "drill",
       "operation": "hole.through",
       "points": [
-        "@center.entities.0.token"
+        "@spoke.entities.0.endSketchPoint"
       ],
-      "diameter": 6,
+      "diameter": "$bolt_diameter",
       "participants": [
         "@body.bodies.0.token"
-      ]
+      ],
+      "name": "Bolt_Hole"
     },
     {
       "operation": "pattern.circular",
@@ -61,7 +117,8 @@
         "@drill.token"
       ],
       "axis": "Z",
-      "count": 6
+      "count": "$bolt_count",
+      "name": "Bolt_Circle"
     }
   ]
 }

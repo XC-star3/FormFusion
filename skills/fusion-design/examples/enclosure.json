@@ -6,7 +6,8 @@
     "case_l": 100,
     "case_w": 65,
     "case_h": 30,
-    "wall": 2
+    "wall": 2,
+    "case_radius": 4
   },
   "steps": [
     {
@@ -15,7 +16,7 @@
       "length": "$case_l",
       "width": "$case_w",
       "thickness": "$case_h",
-      "corner_radius": 4
+      "corner_radius": "$case_radius"
     },
     {
       "operation": "modify.shell",
@@ -24,15 +25,16 @@
         "body": "@solid.token",
         "filter": {
           "geometry": "plane",
-          "near": [
-            50,
-            32.5,
-            30
+          "normal": [
+            0,
+            0,
+            1
           ]
         },
         "expected_count": 1
       },
-      "thickness": "$wall"
+      "thickness": "$wall",
+      "name": "Shell_Inside"
     }
   ]
 }

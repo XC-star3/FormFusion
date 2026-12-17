@@ -1,6 +1,6 @@
 ---
 name: fusion-design
-description: Use Autodesk Fusion (Fusion 360) as the primary CAD environment for parametric parts, assemblies, project files, validation and handoffs to other CAD, rendering, slicing or drafting tools. 用于 Fusion 项目与版本管理、参数化建模、装配验证、文件导入导出，以及与 Blender、SOLIDWORKS、Inventor、FreeCAD、PrusaSlicer、AutoCAD、Mastercam 的协作。
+description: Use Autodesk Fusion (Fusion 360) as the primary CAD environment for parametric parts, assemblies, project files, CNC and FDM design reviews, validation and handoffs to other CAD, rendering, slicing or drafting tools. 用于 Fusion 项目与版本管理、参数化建模、CNC 可加工性、FDM 打印设计、装配验证、文件导入导出，以及与 Blender、SOLIDWORKS、Inventor、FreeCAD、PrusaSlicer、AutoCAD、Mastercam 的协作。
 ---
 
 # FormFusion · Autodesk Fusion 工程设计
@@ -13,9 +13,10 @@ description: Use Autodesk Fusion (Fusion 360) as the primary CAD environment for
 
 1. 调用 `fusion_status` 和 `fusion_capabilities`，确认当前可用的操作和后端。根据目标工具的 action 和 params 定义调用。在精简模式下用 `fusion_call`。仅在需要时查询详细操作说明。
 2. 区分新建和修改。新建默认独立未保存文档、毫米和度。修改先读取 `fusion_inspect`、参数与时间线，记录文档标识和变更前快照。写入携带当前 document_id。已有模型的直接建模模式、外部引用或用户选择可能改变可行方案。
-3. 确定基准和会随尺寸变化保持不变的关系。只追问会改变设计功能的缺失条件。用用户参数和表达式驱动草图尺寸及特征，命名关键特征。数字坐标只定义初始位置。优先草图约束，避免靠固定所有图元消除自由度。
-4. 在所属组件中创建特征。选择前复核实体、几何特征和预期数量。修改拓扑、切换后端或重连后重查引用。不要将原生 MCP 整数 Token 当作 Bridge 的字符串引用。
-5. 读回关键尺寸、约束、实体数量和特征健康状态。按要求检查装配或干涉。可用时配合等轴测和正交截图。报告测量值及单位，区分通过、失败和未检查。只按请求保存或导出，保留已有文件。
+3. 确定基准和会随尺寸变化保持不变的关系。先看功能、载荷方向、材料和制造方式。制造方式未知时保留通用参数，标记待确认项。只追问会改变设计功能的缺失条件。用用户参数和表达式驱动草图尺寸及特征，命名关键特征。数字坐标只定义初始位置。优先草图约束，避免靠固定所有图元消除自由度。
+4. 已确定工艺时，按需读 [CNC](references/manufacturing.md) 或 [FDM](references/3d-printing.md)。用 `fusion_dfm.check` 评审候选尺寸，或把同一输入放入 `fusion_batch` 的 `review`。先用 check 查看依赖、预计几何和风险。只在用户指定平台时选用供应商规则。保持功能尺寸，提出修改前说明影响。
+5. 在所属组件中创建特征。选择前复核实体、几何特征和预期数量。修改拓扑、切换后端或重连后重查引用。不要将原生 MCP 整数 Token 当作 Bridge 的字符串引用。
+6. 读回关键尺寸、约束、实体数量和特征健康状态。改参后用 `fusion_dfm.inspect` 将 `$参数名` 绑定到文档，再用实测几何复核。标准四孔板用 `fusion_plate.verify`。按要求检查装配或干涉。可用时配合等轴测和正交截图。报告测量值及单位，区分通过、失败和未检查。只按请求保存或导出，保留已有文件。
 
 ## 按需阅读
 

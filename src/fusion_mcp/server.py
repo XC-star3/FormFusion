@@ -6,6 +6,7 @@ from mcp import types as mt
 from mcp.server.lowlevel import Server
 
 from .catalog import DATA_SPECS, GROUPS, OPS, OPTIONS, SECTIONS, SPECS
+from .dfm import Review
 from .engine import Engine, UnknownOutcome
 from .knowledge import entries, read
 
@@ -22,7 +23,8 @@ EXTRA = {
     "batch": "Ordered Bridge workflow. Without document_id creates a NEW design. Steps use operation=tool.action, id, fields, $parameter and @step.field. Use check first.",
     "native": "Only call discovered CRUD schemas. Native integer references are not Bridge tokens. Never execute code.",
     "document": "New unsaved design unless opening/activating existing. Save only on explicit request.",
-    "plate": "Create a driven rectangular plate, optionally with four through-holes and outside fillets.",
+    "plate": "Create or verify an origin-based plate with optional four through-holes and outer fillets. verify needs body and document_id.",
+    "dfm": "Read-only CNC/FDM design review. check uses literal lengths. inspect resolves $user_parameter against document_id. Review findings are advisory.",
     "knowledge": "Read engineering notes or examples. Pass relative topic from list.",
     "export": "Absolute local path, extension matching action, never overwrite.",
     "geometry": "Inspect topology. select requires expected_count (default 1), entity edge/face/vertex.",
@@ -197,6 +199,22 @@ def definitions(mode):
             },
             "required": ["action"] if len(actions) > 1 else [],
         }
+        if t == "batch" and mode != "full":
+            params["properties"]["review"] = {
+                "type": "object",
+                "description": "Optional fusion_dfm inputs. Read group=review with detail=true for the schema.",
+            }
+        if t == "dfm" or (t == "batch" and mode == "full"):
+            review = Review.model_json_schema()
+            schema["$defs"] = review.pop("$defs")
+            if t == "dfm":
+                schema["properties"]["params"] = review
+                schema["required"].append("params")
+            else:
+                params["properties"]["review"] = review
+        if t == "plate":
+            # Legacy clients may omit action to create a plate.
+            schema["required"] = []
         if t in DATA_SPECS:
             params["additionalProperties"] = False
             if t == "save":
@@ -236,7 +254,7 @@ def definitions(mode):
 def create(cfg):
     app = Server(
         "fusion-design",
-        version="0.4.0",
+        version="0.5.0",
         instructions="FormFusion for Autodesk Fusion. Use fusion_status then fusion_capabilities. Existing-design writes need document_id. Units mm/deg. Check geometry after changes. Read fusion_knowledge SKILL.md for workflow.",
     )
     engine = Engine(cfg)

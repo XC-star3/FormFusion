@@ -6,7 +6,7 @@
 
 FormFusion 以 Fusion 为主设计环境。项目范围既包括 Fusion 原生建模，也包括接收外部设计、向专业工具交付模型，以及把反馈落实到 Fusion 主模型。
 
-当前版本为 **v0.4.0**。[更新记录](../CHANGELOG.md)列出已交付功能。以下计划按验收结果推进，版本号暂定。
+当前版本为 **v0.5.0**。[更新记录](../CHANGELOG.md)列出已交付功能。以下计划按验收结果推进，版本号暂定。
 
 ## 如何衡量进展
 
@@ -22,7 +22,7 @@ FormFusion 以 Fusion 为主设计环境。项目范围既包括 Fusion 原生�
 |---|---|---|
 | v0.3.0 已交付 | 连接复用与 Bridge 分段批处理 | 同一模型对比逐步调用、复用连接、插件内分段执行。界面保持响应，取消或失败时能定位最后完成的步骤 |
 | v0.4.0 已交付 | 增量状态、视觉反馈和按需加载工具 | 修改一个孔径后，返回变化的参数、受影响的特征和实测结果。可选同视角前后截图，纯文本客户端也能验收 |
-| v0.5.0 · 参数化建模与工程设计增强 | 深化参数化零件、组件装配、数据访问与导出，补齐 Skill 的判断和恢复方法 | 对安装板、法兰、外壳和转轴装配进行改参回归，记录约束、几何、运动及导出结果 |
+| v0.5.0 已交付 | 参数化建模与工程设计增强。增加 CNC 与 FDM 预检、改参验证和 Skill 工艺指导 | 对安装板、法兰、外壳和转轴装配进行改参回归，记录约束、几何、运动及导出结果 |
 | 后续 · 跨软件协作 | 围绕同一版 Fusion 设计组织文件交接，按需对接外部 Skill 或 MCP | 逐项记录 Fusion 导出、接收端读取、下游结果和反馈回验，标出未验证的环节 |
 | 后续 · 多客户端接续 | 将写入绑定到会话与目标文档，重连后重新识别目标 | 客户端 A 建模、B 修改、A 复核。竞争写入、断线和人工切换文档时不误写、不重复提交 |
 
@@ -46,7 +46,7 @@ FormFusion 以 Fusion 为主设计环境。项目范围既包括 Fusion 原生�
 | Fusion → AutoCAD | 导出指定草图 DXF | 比较单位、轮廓闭合性、孔径和中心距，标注工程图完成情况 |
 | Fusion → Mastercam | 交付 STEP 几何及基准说明 | 由接收端确认几何版本和工艺验证状态，分别记录文件与工艺结果 |
 
-先用[协作指引](../skills/fusion-design/references/interoperability.md)统一版本、单位和验收记录，再针对实际安装的外部工具验证文件交接。对已提供 MCP 的软件，可由同一 AI 客户端调用不同服务串联步骤。验证通过后再公布具体软件版本、所需工具和可自动执行的动作。v0.2.0 未内置上述外部软件的控制器。
+先用[协作指引](../skills/fusion-design/references/interoperability.md)统一版本、单位和验收记录，再针对实际安装的外部工具验证文件交接。对已提供 MCP 的软件，可由同一 AI 客户端调用不同服务串联步骤。验证通过后再公布具体软件版本、所需工具和可自动执行的动作。当前版本未内置上述外部软件的控制器。
 
 首个验收案例采用[四孔安装板](../skills/fusion-design/examples/mounting-plate.json)。Fusion 导出长 120 mm、孔边距 10 mm 的安装板后，接收端应测得横向孔距 100 mm。将 Fusion 主模型长度改为 160 mm 后重新交付，接收端应测得 140 mm，并确认旧版仍可追溯。这些数值是验收预期，尚未在外部软件实测。
 
@@ -62,13 +62,13 @@ FormFusion 以 Fusion 为主设计环境。项目范围既包括 Fusion 原生�
 
 **FormFusion aims to offer the most complete feature set, strongest engineering design capabilities and broadest AI compatibility of any MCP + Skill system in the Autodesk Fusion ecosystem.**
 
-The [current release](../CHANGELOG.md) is **v0.4.0**. Future milestones are proposals. Track coverage by Fusion version and backend, verify editable design intent after parameter changes, and distinguish live AI clients from SDK and configuration tests.
+The [current release](../CHANGELOG.md) is **v0.5.0**. Future milestones are proposals. Track coverage by Fusion version and backend, verify editable design intent after parameter changes, and distinguish live AI clients from SDK and configuration tests.
 
 | Stage | Acceptance criteria |
 |---|---|
 | v0.3.0 · Delivered · Communication and batching | Compare per-step calls, connection reuse and bounded batches in Bridge. Keep Fusion responsive and report completed steps on failure or cancellation. |
 | v0.4.0 · Delivered · Feedback and tool discovery | After a hole diameter change, return parameter differences, affected features and measurements. Offer matching viewport captures on demand and let text-only clients verify the result. |
-| v0.5.0 · Parametric design and engineering | Rebuild a plate, flange, enclosure and shaft assembly after edits. Check constraints, dimensions, interference, motion, timeline health and exports. Extend the Skill with methods for diagnosis and recovery. |
+| v0.5.0 · Delivered · Parametric design and engineering | Rebuild a plate, flange, enclosure and shaft assembly after edits. Check constraints, dimensions, interference, motion, timeline health and exports. Extend the Skill with methods for diagnosis and recovery. |
 | Cross-application collaboration | Track the Fusion revision, exported artifact, receiving application checks and feedback applied to the design. Report unverified steps explicitly. |
 | Client handoff | Have one AI client create a design, another edit it and the first verify it. Check session and document identity across conflicting writes, reconnects and manual document changes. |
 
@@ -78,7 +78,7 @@ Benchmark the [mounting plate](../skills/fusion-design/examples/mounting-plate.j
 
 FormFusion covers workflows where Fusion owns the design, integrates supplier parts or verifies engineering requirements. Examples include STEP exchange with SOLIDWORKS, Inventor and FreeCAD, STL visualization in Blender, 3MF or STL slicing in PrusaSlicer, sketch DXF drafting in AutoCAD and STEP handoff to Mastercam. A supplier may retain ownership of its own native part.
 
-Start with versioned file exchange, verify each receiving application, then test coordination through separately connected tools where available. Version 0.2.0 provides the Fusion side and Skill guidance. The proposed plate benchmark checks that horizontal hole spacing changes from 100 mm to 140 mm when length increases from 120 mm to 160 mm and both margins remain 10 mm. These are expected values awaiting downstream verification.
+Start with versioned file exchange, verify each receiving application, then test coordination through separately connected tools where available. FormFusion provides the Fusion side and Skill guidance. The proposed plate benchmark checks that horizontal hole spacing changes from 100 mm to 140 mm when length increases from 120 mm to 160 mm and both margins remain 10 mm. These are expected values awaiting downstream verification.
 
 ### FormWeave vision
 
