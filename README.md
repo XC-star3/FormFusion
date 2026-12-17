@@ -45,7 +45,7 @@ FormFusion 是以 **Autodesk Fusion 为主设计环境**的 MCP + Skill 系统�
 ```
 
 1. **启用桌面连接。** 启动并登录 Fusion，在「首选项 → 常规 → API」启用 Fusion MCP Server。在「实用程序 → 脚本和加载项」确认 `FusionDesignBridge` 正在运行。若安装时 Fusion 已打开，停止后重新运行该加载项。
-2. **检查连接。** 运行 `.\scripts\doctor.ps1`。同时看到 `native connected` 和 `bridge connected` 时可使用两个后端。v0.3.0 的 Bridge 注册 38 个处理模块，官方工具数由当前版本和许可决定。
+2. **检查连接。** 运行 `.\scripts\doctor.ps1`。同时看到 `native connected` 和 `bridge connected` 时可使用两个后端。v0.4.0 的 Bridge 注册 38 个处理模块，官方工具数由当前版本和许可决定。
 3. **选择客户端。** 只配置实际使用的客户端，或手动导入模板。重载客户端的 MCP 连接后，先调用 `fusion_status`，再调用 `fusion_capabilities`。
 4. **第一次试用建议只读。** “列出 Fusion 当前 Hub 的项目，显示前 10 个。不要打开或修改任何设计。” 再让 AI 按项目列出根目录文件和子文件夹。
 
@@ -126,7 +126,7 @@ flowchart TB
 | PrusaSlicer 切片 | 导出 3MF 或 STL，记录外形尺寸 | 核对尺寸、摆放方向和切片预览 |
 | AutoCAD 制图、Mastercam 工艺准备 | 按用途导出草图 DXF 或实体 STEP | 分别完成制图或工艺验证，检查轮廓、基准和版本 |
 
-**当前能力**　v0.3.0 提供 Fusion 侧文件导入、导出和[协作指引](skills/fusion-design/references/interoperability.md)。外部步骤由相应软件、已接入的工具或人工完成。导出成功只证明文件已生成，接收端的执行结果需单独验证。具体计划见[协作路线](docs/roadmap.md#跨软件协作)。
+**当前能力**　v0.4.0 提供 Fusion 侧文件导入、导出和[协作指引](skills/fusion-design/references/interoperability.md)。外部步骤由相应软件、已接入的工具或人工完成。导出成功只证明文件已生成，接收端的执行结果需单独验证。具体计划见[协作路线](docs/roadmap.md#跨软件协作)。
 
 ## 桌面数据工具
 
@@ -180,6 +180,8 @@ flowchart TB
 另存前检查同名文件，已存在就停止。返回 `submitted=true` 仅说明桌面端接受了保存请求。请等待同步，再通过文件详情和版本历史核实。保存可能改变文档标识。桌面数据工具需在 `fusion_batch` 之外单独调用。
 
 ## 建模能力与工作流
+
+用 `fusion_capabilities.list` 的 `group` 按需发现工具。改参前用 `fusion_snapshot.take` 采集尺寸，改后用 `fusion_compare.delta` 查看变化、受影响特征和可选的同视角截图。见[增量验收](docs/tools.md#按需发现和增量验收)。
 
 Bridge 复用本机连接，按依赖分段执行批任务。用 `fusion_task.get` 查看 `last_done`、`last_operation` 和下一步 `step`。旧插件自动逐条执行。
 
@@ -307,7 +309,7 @@ Install Autodesk Fusion, Python 3.12 and [uv](https://docs.astral.sh/uv/). Choos
 ```
 
 1. **Enable the desktop backends.** Sign in to Fusion and enable Fusion MCP Server under Preferences → General → API. In Utilities → Scripts and Add-Ins, check that `FusionDesignBridge` is running. If Fusion was open during installation, stop and start the add-in.
-2. **Check the connection.** Run `.\scripts\doctor.ps1`. Look for `native connected` and `bridge connected`. Bridge v0.3.0 registers 38 handlers. Autodesk's tool list depends on the Fusion build and license.
+2. **Check the connection.** Run `.\scripts\doctor.ps1`. Look for `native connected` and `bridge connected`. Bridge v0.4.0 registers 38 handlers. Autodesk's tool list depends on the Fusion build and license.
 3. **Connect your client.** Configure the clients you use or import a generated template. Reload the MCP connection, then call `fusion_status` and `fusion_capabilities`.
 4. **Start with a read-only request.** Try “List the first ten projects in the active Fusion hub. Leave all designs closed and unchanged.” Then ask for the files and subfolders at the root of a project.
 
@@ -388,7 +390,7 @@ For an electronics enclosure, define the wall thickness, hole positions and asse
 | Slice in PrusaSlicer | Export 3MF or STL and record overall dimensions | Verify size, orientation and the slice preview |
 | Draft in AutoCAD or prepare work in Mastercam | Export a sketch as DXF or a solid as STEP | Check profiles, datums and revisions before drafting or process verification |
 
-**Current coverage.** v0.3.0 provides Fusion-side file import, export and [handoff guidance](skills/fusion-design/references/interoperability.md). A separate application, connected tool or human operator carries out the downstream work. Verify the receiving side independently before reporting success. See the [roadmap](docs/roadmap.md#english).
+**Current coverage.** v0.4.0 provides Fusion-side file import, export and [handoff guidance](skills/fusion-design/references/interoperability.md). A separate application, connected tool or human operator carries out the downstream work. Verify the receiving side independently before reporting success. See the [roadmap](docs/roadmap.md#english).
 
 ### Desktop data tools
 
@@ -445,6 +447,8 @@ Opening or importing can change the active document. Read `fusion_status` and `f
 Bridge stops if the destination already contains a file with that name. A response of `submitted=true` confirms that Fusion accepted the request. Wait for synchronization and verify the file details and version history. Saving can change the document ID. Call desktop data tools separately from `fusion_batch`.
 
 ### Modeling capabilities and workflow
+
+Filter `fusion_capabilities.list` by `group`. Use `fusion_snapshot.take` with `measure=true` before editing and `fusion_compare.delta` afterwards for changed fields, feature owners and optional paired images.
 
 Bridge reuses local connections and batches resolved steps. Inspect `last_done`, `last_operation` and `step` with `fusion_task.get`. Older add-ins use individual calls.
 

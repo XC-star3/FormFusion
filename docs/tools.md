@@ -23,6 +23,25 @@
 - 通过 joint.create 建立已定位装配关节，first 和 second 是实例路径。kind 为 rigid、revolute、slider、cylindrical、pin_slot、planar 或 ball。运动控制适用于提供 rotation 或 slide 通道的关节。
 - 导出写本地绝对路径，父目录需存在。首次保存用 fusion_save.save_as 指定新名称和目标文件夹或项目根目录。仅在用户明确要求后执行保存。
 
+## 按需发现和增量验收
+
+`fusion_capabilities.list` 按 `tool` 或 `group` 筛选。分组为 data、sketch、solid、assembly、review 和 system。筛选时设 `detail=true` 只附上选中工具的 FormFusion Schema。无筛选时 detail 返回官方原始 Schema。`fusion_inspect.summary` 和 `fusion_snapshot.get` 可用 `sections` 只取需要的内容。
+
+```json
+{"name":"fusion_snapshot","arguments":{"action":"take","document_id":"<当前文档>","params":{"measure":true,"view":"top","width":800,"height":600}}}
+```
+
+修改目标参数后，引用上一步的 snapshot_id。省略 after 时读取实时模型，也可指定同一文档的第二份快照。
+
+```json
+{"name":"fusion_compare","arguments":{"action":"delta","document_id":"<当前文档>","params":{"before":"<快照 ID>","sections":["parameters","measurements","bodies"],"images":true}}}
+```
+
+- 不要图像时省略 view 和 images。指定 view 会调整视口并将 PNG 存入本机 views 目录，要求 document_id。images 按前后顺序返回两张相同方向与像素尺寸的 PNG。Fusion 自动适配视野，外形改变时缩放可能不同。
+- measure 读取根组件圆柱面，包含通孔、外圆角和轴。比较时消去相同项，根据位置和邻接关系复核用途。其他组件请按路径单独查询。
+- delta 忽略 token，按名称、组件路径或时间线索引匹配，重名时回退到列表位置。changed_sections 保留完整变更范围，uncompared 标明缺失的观测。diff 继续返回整组前后数据。
+- affected_features 取自已变化的模型参数所属对象。owner_mapping 表示返回的归属信息是否齐全。workflow_feature_hints 来自最近批任务中声明的参数关系，名称在时间线唯一时才显示。改名或手动解绑后要重新检查。
+
 ## 桌面项目与文件
 
 [桌面数据操作指南](../skills/fusion-design/references/desktop-data.md)说明了 ID、范围和权限。目录输入二选一，使用 folder_id，或 project_id 加可选 hub_id。列表按 next_start 翻页，limit 默认 25，最大 100。files.search 的原生结果只代表搜索样本，带 folder_id 时只查询当前目录。七个数据工具禁止在批处理中调用。save 和 save_as 均需当前 document_id，首次保存指定名称及目标，submitted 不保证云端同步完成。
@@ -74,7 +93,7 @@ units 指批任务中用户参数的默认单位，普通步骤坐标仍按 mm �
 
 ### fusion_capabilities
 
-`list ?tool ?detail`
+`list ?tool ?detail ?group`
 
 ### fusion_knowledge
 
@@ -114,7 +133,7 @@ units 指批任务中用户参数的默认单位，普通步骤坐标仍按 mm �
 
 ### fusion_inspect
 
-`summary` · `bodies` · `selection` · `timeline` · `licensing`
+`summary ?sections` · `bodies` · `selection` · `timeline` · `licensing`
 
 ### fusion_history
 
@@ -254,11 +273,11 @@ Additional options — negative participants
 
 ### fusion_snapshot
 
-`take` · `get snapshot_id`
+`take ?view ?width ?height ?measure` · `get snapshot_id ?sections`
 
 ### fusion_compare
 
-`diff before ?after`
+`diff before ?after` · `delta before ?after ?images ?sections`
 
 ### fusion_plate
 

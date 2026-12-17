@@ -17,12 +17,13 @@ from .backends import (
     translate,
 )
 from .batching import BatchCancelled, Runner, resolved_group
-from .catalog import DATA_SPECS, OPS, SPECS, Request, validate, writes
+from .catalog import DATA_SPECS, GROUPS, OPS, SPECS, Request, validate, writes
 from .config import HOME
+from .feedback import feedback, observe, recipe_links, scoped
 from .knowledge import entries, read
 from .plate import build_plate
 from .project_ids import bridge_project
-from .workflows import compile_batch, diff, substitute
+from .workflows import compile_batch, substitute
 
 
 def uid():
@@ -109,10 +110,13 @@ class Engine:
         return data
 
     async def capabilities(self, p):
-        out = await self.status(p.get("detail", False))
+        filtered = "group" in p or "tool" in p
+        out = await self.status(p.get("detail", False) and not filtered)
         handlers = (out["bridge"] or {}).get("handlers", [])
         tools = {}
         for t, actions in OPS.items():
+            if "group" in p and t not in GROUPS[p["group"]]:
+                continue
             if p.get("tool") and t != p["tool"].removeprefix("fusion_"):
                 continue
             if t == "native" and self.cfg.mode != "full":
@@ -169,11 +173,18 @@ class Engine:
             tools[t] = {"contract": SPECS[t], "actions": available}
         if not tools:
             raise ValueError("Unknown tool")
+        if filtered:
+            out = {k: out[k] for k in ("mode", "backend", "document_id", "errors")}
         out["operations"] = tools
         return out
 
     async def route(self, t, a, p, doc):
         bridge_ok = self.cfg.backend != "native"
+        if (t, a) == ("inspect", "summary") and "sections" in p and bridge_ok:
+            args = {k: v for k, v in p.items() if k != "sections"}
+            return "bridge", scoped(
+                await self.bridge.call(t, a, args, doc), p["sections"]
+            )
         mapping = translate(t, a, p)
         needs_doc = writes(t, a) and not (
             t == "document"
@@ -266,7 +277,7 @@ class Engine:
         # Only retain reviewable state, not a serialized CAD document.
         if not doc or not doc.startswith("bridge:") or self.cfg.backend == "native":
             return None
-        info = await self.bridge.call("inspect", "summary", {}, doc)
+        info = await observe(self.bridge, doc)
         key = uid()
         save("snapshots", key, info)
         return key
@@ -373,6 +384,7 @@ class Engine:
                     record["state"] = (
                         "completed" if record["validation"]["healthy"] else "partial"
                     )
+                    record["recipe_links"] = recipe_links(steps)
                     record.pop("step")
             except BatchCancelled:
                 record["state"] = "cancelled"
@@ -421,27 +433,7 @@ class Engine:
             if t == "capabilities":
                 return "core", await self.capabilities(p)
             if t in ("snapshot", "compare"):
-
-                async def current():
-                    if self.cfg.backend == "native":
-                        raise Unavailable("Detailed snapshot needs Bridge")
-                    return await self.bridge.call(
-                        "inspect", "summary", {}, r.document_id
-                    )
-
-                if t == "compare":
-                    return "core", diff(
-                        load("snapshots", p["before"]),
-                        load("snapshots", p["after"])
-                        if p.get("after")
-                        else await current(),
-                    )
-                if a == "get":
-                    return "core", load("snapshots", p["snapshot_id"])
-                key = uid()
-                data = await current()
-                save("snapshots", key, data)
-                return "core", {"snapshot_id": key, "document_id": data["document_id"]}
+                return "core", await feedback(self, r, a, p, load, save, uid)
             try:
                 checkpoint = None
                 if (

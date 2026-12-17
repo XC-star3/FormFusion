@@ -49,6 +49,27 @@ def document(app, a, p):
     return {"document_id": doc_id(doc), "name": doc.name}
 
 
+def owner(param):
+    """An originating sketch dimension belongs to its parent sketch."""
+    try:
+        creator = getattr(param, "createdBy", None)
+        if not creator:
+            return {}
+        feature = getattr(creator, "parentSketch", None) or creator
+        return {
+            "owner": {
+                "name": getattr(feature, "name", ""),
+                "type": feature.objectType.split("::")[-1],
+                "role": getattr(param, "role", ""),
+                "component": getattr(
+                    getattr(feature, "parentComponent", None), "name", ""
+                ),
+            }
+        }
+    except (RuntimeError, AttributeError):
+        return {}
+
+
 def parameters(ctx, a, p):
     if a in ("set", "create", "update"):
         param = ctx.d.allParameters.itemByName(p["name"])
@@ -74,6 +95,7 @@ def parameters(ctx, a, p):
         ]
     return [
         {
+            **(owner(x) if p.get("all") else {}),
             "name": x.name,
             "expression": x.expression,
             "unit": x.unit,
@@ -164,6 +186,8 @@ def geometry(ctx, a, p):
     for x in items:
         g = x.geometry
         d = dict(**ref(x), geometry=g.objectType.split("::")[-1])
+        if d["geometry"] == "Cylinder":
+            d["axis"] = list(g.axis.asArray())
         if hasattr(g, "radius"):
             d["radius_mm"] = 10 * g.radius
         if hasattr(g, "origin"):

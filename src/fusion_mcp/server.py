@@ -5,7 +5,7 @@ import weakref
 from mcp import types as mt
 from mcp.server.lowlevel import Server
 
-from .catalog import DATA_SPECS, OPS, OPTIONS, SPECS
+from .catalog import DATA_SPECS, GROUPS, OPS, OPTIONS, SECTIONS, SPECS
 from .engine import Engine, UnknownOutcome
 from .knowledge import entries, read
 
@@ -18,7 +18,7 @@ EXTRA = {
     "import": "Import an absolute local STEP, STP or F3D path to a new document. Does not save.",
     "save": "Writes to Autodesk. Require explicit user request and active document_id. save updates existing. save_as requires new name and folder_id OR project_id. Verify cloud sync separately.",
     "status": "Start here. Live desktop connection, available handlers, active document_id.",
-    "capabilities": "List actions, params and available backends. Empty via means unavailable. Set params.detail=true for native schemas.",
+    "capabilities": "List actions, params and available backends. Empty via means unavailable. Choose tool or group (data/sketch/solid/assembly/review/system). Add detail=true for selected schemas, or unfiltered native schemas.",
     "batch": "Ordered Bridge workflow. Without document_id creates a NEW design. Steps use operation=tool.action, id, fields, $parameter and @step.field. Use check first.",
     "native": "Only call discovered CRUD schemas. Native integer references are not Bridge tokens. Never execute code.",
     "document": "New unsaved design unless opening/activating existing. Save only on explicit request.",
@@ -32,8 +32,8 @@ EXTRA = {
     "component": "Use exact occurrence paths to target nested components.",
     "joint": "As-built joints. kind rigid/revolute/slider/cylindrical/pin_slot/planar/ball.",
     "feature": "operation_type new/cut/join/intersect. Profile index is zero-based.",
-    "snapshot": "Explicitly save a local summary (not a CAD backup) or read by id.",
-    "compare": "Compare snapshot ids, omit after for live summary.",
+    "snapshot": "Save local metadata. measure=true includes root cylinders. Optional named view stores a PNG and requires document_id.",
+    "compare": "Use delta for changed fields and affected features. Omit after for live summary. images=true returns matching named views.",
 }
 
 
@@ -61,6 +61,8 @@ def definitions(mode):
                 "right_handed",
                 "modeled",
                 "background",
+                "measure",
+                "images",
                 "construction",
                 "keep",
                 "grounded",
@@ -124,6 +126,19 @@ def definitions(mode):
                     "minimum": 0,
                     "description": "Use next_start from the previous page.",
                 }
+        if t == "capabilities":
+            hints["group"] = {"type": "string", "enum": sorted(GROUPS)}
+        if t in ("snapshot", "compare", "inspect"):
+            extra = (
+                []
+                if t == "inspect"
+                else ["measurements", "validation", "model_parameters"]
+            )
+            hints["sections"] = {
+                "type": "array",
+                "minItems": 1,
+                "items": {"type": "string", "enum": [*SECTIONS, *extra]},
+            }
         if t == "batch":
             hints["steps"]["items"] = {
                 "type": "object",
@@ -163,6 +178,9 @@ def definitions(mode):
                 "knowledge",
                 "task",
                 "capabilities",
+                "snapshot",
+                "compare",
+                "inspect",
             )
         ):
             params["properties"] = hints
@@ -218,7 +236,7 @@ def definitions(mode):
 def create(cfg):
     app = Server(
         "fusion-design",
-        version="0.3.0",
+        version="0.4.0",
         instructions="FormFusion for Autodesk Fusion. Use fusion_status then fusion_capabilities. Existing-design writes need document_id. Units mm/deg. Check geometry after changes. Read fusion_knowledge SKILL.md for workflow.",
     )
     engine = Engine(cfg)
@@ -242,6 +260,20 @@ def create(cfg):
             )
             backend, data = await engine.invoke(t, arguments, sid)
             images = []
+            if (
+                t == "capabilities"
+                and arguments.get("params", {}).get("detail")
+                and set(arguments["params"]) & {"group", "tool"}
+            ):
+                for tool in definitions("full"):
+                    short = tool.name.removeprefix("fusion_")
+                    if short in data["operations"]:
+                        data["operations"][short]["schema"] = tool.inputSchema
+            if t == "compare":
+                images.extend(
+                    mt.ImageContent(type="image", data=png, mimeType="image/png")
+                    for png in data.pop("_images", [])
+                )
             if isinstance(data, dict) and "png" in data:
                 images.append(
                     mt.ImageContent(

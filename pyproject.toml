@@ -1,6 +1,6 @@
 [project]
 name = "fusion-design-mcp"
-version = "0.3.0"
+version = "0.4.0"
 description = "FormFusion — a local, model-independent MCP server and engineering Skill for Autodesk Fusion"
 requires-python = ">=3.12"
 dependencies = ["mcp>=1.22,<2", "httpx>=0.28,<1", "pydantic>=2.10,<3", "jsonschema>=4.23", "filelock>=3.16", "tomlkit>=0.13","json5>=0.10"]

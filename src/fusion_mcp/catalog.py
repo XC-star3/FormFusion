@@ -5,6 +5,30 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
+GROUPS = {
+    "data": set("hubs projects folders files versions import save document".split()),
+    "sketch": set(
+        "parameters sketch sketch_geometry constraints dimensions construction".split()
+    ),
+    "solid": set(
+        "plate feature modify hole thread boolean pattern transform split".split()
+    ),
+    "assembly": set("component occurrence joint motion interference".split()),
+    "review": set(
+        "inspect history geometry measure properties analyze validate view capture snapshot compare appearance export".split()
+    ),
+    "system": set("status capabilities api_search knowledge batch task native".split()),
+}
+SECTIONS = (
+    "parameters",
+    "bodies",
+    "components",
+    "sketches",
+    "timeline",
+    "joints",
+    "design_intent",
+)
+
 DATA_SPECS = {
     "hubs": "list ?page_start ?limit|get ?hub_id",
     "projects": "list ?hub_id ?page_start ?limit|search query ?hub_id ?page_start ?limit|get project_id ?hub_id",
@@ -17,11 +41,11 @@ DATA_SPECS = {
 
 SPECS = {
     "status": "get",
-    "capabilities": "list ?tool ?detail",
+    "capabilities": "list ?tool ?detail ?group",
     "knowledge": "list|read topic",
     "document": "list|new ?intent|activate target|open file_id|save ?name ?folder_id ?comment",
     **DATA_SPECS,
-    "inspect": "summary|bodies|selection|timeline|licensing",
+    "inspect": "summary ?sections|bodies|selection|timeline|licensing",
     "history": "list|undo|redo",
     "api_search": "search searchPattern ?apiCategory ?filter",
     "parameters": "list ?all|get name|set name value ?unit ?comment|create name value ?unit ?comment|update name value ?unit ?comment",
@@ -60,8 +84,8 @@ SPECS = {
     "export": "step path ?target|stl path ?target|3mf path ?target|f3d path ?target|dxf path sketch",
     "batch": "run steps ?parameters ?units ?version ?name ?background ?intent|check steps ?parameters ?units ?version ?name ?background ?intent",
     "task": "get task_id|cancel task_id|list",
-    "snapshot": "take|get snapshot_id",
-    "compare": "diff before ?after",
+    "snapshot": "take ?view ?width ?height ?measure|get snapshot_id ?sections",
+    "compare": "diff before ?after|delta before ?after ?images ?sections",
     "plate": "create length width thickness ?hole_margin ?hole_diameter ?corner_radius ?name",
     "native": "schema tool|read queryType ?arguments|create featureType object|update featureType modifications",
 }
@@ -137,6 +161,8 @@ def validate(t, a, p):
         "capabilities",
         "status",
         "document",
+        "snapshot",
+        "compare",
     }:
         allowed.add("component")
     if t in {
@@ -186,6 +212,8 @@ def validate(t, a, p):
             "construction",
             "driving",
             "background",
+            "images",
+            "measure",
         } and not isinstance(v, bool):
             raise ValueError(k + " must be boolean")
         if k in {
@@ -241,7 +269,27 @@ def validate(t, a, p):
         not isinstance(p["path"], str) or not p["path"].lower().endswith("." + a)
     ):
         raise ValueError("Output extension must match the action")
-    if t == "capture":
+    if t == "capabilities":
+        if "tool" in p and (
+            not isinstance(p["tool"], str)
+            or p["tool"].removeprefix("fusion_") not in OPS
+        ):
+            raise ValueError("Unknown tool")
+        if "group" in p and (
+            not isinstance(p["group"], str) or p["group"] not in GROUPS or "tool" in p
+        ):
+            raise ValueError("Choose one tool or group: " + ", ".join(GROUPS))
+    if t in ("inspect", "snapshot", "compare") and "sections" in p:
+        keys = SECTIONS + (
+            ("model_parameters", "measurements", "validation") if t != "inspect" else ()
+        )
+        if not all(isinstance(k, str) and k in keys for k in p["sections"]):
+            raise ValueError("Unknown section. Choose from " + ", ".join(keys))
+    if t == "snapshot" and (
+        set(p) & {"width", "height"} and "view" not in p or p.get("view") == "fit"
+    ):
+        raise ValueError("Snapshot images require a named orientation")
+    if t in ("capture", "snapshot"):
         for k in ("height", "width"):
             if k in p and (type(p[k]) is not int or not 32 <= p[k] <= 4096):
                 raise ValueError("Capture size must be 32–4096")

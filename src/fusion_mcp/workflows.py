@@ -76,6 +76,8 @@ def compile_batch(p):
             or a == "delete"
         ):
             raise ValueError("Not a batch operation: " + op)
+        if t == "inspect" and "sections" in row:
+            raise ValueError("Use sections with standalone fusion_inspect")
         if t == "inspect" and a in ("timeline", "licensing"):
             raise ValueError("This query is native-only")
         args = resolve(row)
