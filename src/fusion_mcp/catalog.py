@@ -8,16 +8,20 @@ from pydantic import BaseModel, ConfigDict, Field
 GROUPS = {
     "data": set("hubs projects folders files versions import save document".split()),
     "sketch": set(
-        "parameters sketch sketch_geometry constraints dimensions construction".split()
+        "parameters sketch sketch_geometry constraints dimensions construction skeleton projection derive".split()
     ),
     "solid": set(
         "plate feature modify hole thread boolean pattern transform split".split()
     ),
-    "assembly": set("component occurrence joint motion interference".split()),
-    "review": set(
-        "dfm inspect history geometry measure properties analyze validate view capture snapshot compare appearance export".split()
+    "assembly": set(
+        "component occurrence joint motion interference external_component rigid_group motion_link assembly_constraint edit_in_place fastener bom".split()
     ),
-    "system": set("status capabilities api_search knowledge batch task native".split()),
+    "review": set(
+        "mechanics design_audit robustness_test dfm inspect history geometry measure properties analyze validate view capture snapshot compare appearance export".split()
+    ),
+    "system": set(
+        "status capabilities api_search knowledge batch task native design_intent".split()
+    ),
 }
 SECTIONS = (
     "parameters",
@@ -39,7 +43,24 @@ DATA_SPECS = {
     "save": "save ?comment|save_as name ?folder_id ?project_id ?hub_id ?comment",
 }
 
+DESIGN_SPECS = {
+    "design_intent": "plan parts ?concept ?reuse ?collaboration ?bom ?production|get",
+    "design_audit": "check job|inspect",
+    "robustness_test": "check job cases|run job cases",
+    "skeleton": "plan parameters spans|create parameters spans",
+    "projection": "create sketch entities ?linked",
+    "derive": "create source_document_id entities ?favorites ?name",
+    "external_component": "list|insert file_id ?offset|replace occurrence file_id ?replace_all|update occurrence",
+    "rigid_group": "list|create occurrences ?include_children ?name",
+    "motion_link": "list|create first second value_one value_two ?reverse ?name",
+    "assembly_constraint": "plan first second constraints",
+    "edit_in_place": "get occurrence",
+    "bom": "list ?include_assemblies ?materials",
+    "fastener": "insert file_id offsets",
+}
+DESIGN_TOOLS = set(DESIGN_SPECS)
 SPECS = {
+    **DESIGN_SPECS,
     "status": "get",
     "capabilities": "list ?tool ?detail ?group",
     "knowledge": "list|read topic",
@@ -69,13 +90,14 @@ SPECS = {
     "transform": "copy body ?destination|scale body factor ?center|move body offset|rotate body axis angle",
     "split": "body target tool|face target tool",
     "component": "list|create name ?offset|instance source ?offset|rename occurrence name",
-    "occurrence": "get occurrence|ground occurrence grounded|position occurrence offset",
+    "occurrence": "get occurrence|ground occurrence grounded|position occurrence offset|ground_to_parent occurrence grounded",
     "joint": "list|create first second kind ?point ?axis ?secondary|update joint kind ?axis ?secondary",
     "motion": "get joint ?channel|limits joint min max ?channel|set joint value ?channel",
     "interference": "check occurrences ?coincident",
     "measure": "distance entities|angle entities|length entities|area entities|volume entities",
     "geometry": "select body entity ?filter ?expected_count|faces body|edges body|vertices body",
     "properties": "get body",
+    "mechanics": "check items",
     "dfm": "check process features ?profile|inspect process features ?profile",
     "validate": "check",
     "analyze": "summary",
@@ -101,6 +123,11 @@ OPS = {
     for k, line in SPECS.items()
 }
 READ = {
+    "design_intent",
+    "design_audit",
+    "assembly_constraint",
+    "edit_in_place",
+    "bom",
     "status",
     "capabilities",
     "inspect",
@@ -109,6 +136,7 @@ READ = {
     "geometry",
     "properties",
     "validate",
+    "mechanics",
     "dfm",
     "analyze",
     "interference",
@@ -132,6 +160,7 @@ def writes(t, a):
             "verify",
             "schema",
             "check",
+            "plan",
             "search",
         }
         or t == "capture"
@@ -144,6 +173,107 @@ class Request(BaseModel):
     action: str = ""
     params: dict[str, Any] = Field(default_factory=dict)
     document_id: str | None = None
+
+
+DESIGN_FLAGS = set(
+    "concept reuse collaboration bom production linked favorites include_children reverse replace_all include_assemblies materials".split()
+)
+
+
+def validate_design(t, a, p):
+    for k, v in p.items():
+        if k in DESIGN_FLAGS and type(v) is not bool:
+            raise ValueError(k + " must be boolean")
+        if k in (
+            "occurrence",
+            "component",
+            "first",
+            "second",
+            "file_id",
+            "name",
+            "source_document_id",
+            "sketch",
+        ) and (not isinstance(v, str) or not v.strip()):
+            raise ValueError("Expected a nonempty string for " + k)
+        if k in ("value_one", "value_two") and (
+            type(v) not in (int, float) or not isfinite(v) or v <= 0
+        ):
+            raise ValueError("Use positive motion amounts, reverse for direction")
+        if k in ("entities", "occurrences", "spans", "cases", "offsets", "constraints"):
+            if not isinstance(v, list) or not 1 <= len(v) <= {
+                "cases": 12,
+                "spans": 20,
+                "offsets": 32,
+            }.get(k, 100):
+                raise ValueError("Invalid number of " + k)
+        if k in ("offset", "offsets"):
+            for point in [v] if k == "offset" else v:
+                if (
+                    not isinstance(point, list)
+                    or len(point) != 3
+                    or not all(type(n) in (int, float) and isfinite(n) for n in point)
+                ):
+                    raise ValueError("Use [x,y,z] in mm")
+    if (
+        t == "design_intent"
+        and a == "plan"
+        and (type(p["parts"]) is not int or p["parts"] < 1)
+    ):
+        raise ValueError("Expected a positive part count")
+    if t == "skeleton":
+        if not isinstance(p["parameters"], dict):
+            raise ValueError("Expected parameter definitions")
+        names = set()
+        for s in p["spans"]:
+            if (
+                not isinstance(s, dict)
+                or set(s) - {"name", "plane", "axis", "parameter"}
+                or not isinstance(s.get("name"), str)
+                or not s["name"].strip()
+                or s["name"] in names
+                or s.get("plane", "XY") not in ("XY", "XZ", "YZ")
+                or s.get("axis", "x") not in ("x", "y")
+                or not isinstance(s.get("parameter"), str)
+                or s["parameter"] not in p["parameters"]
+            ):
+                raise ValueError(
+                    "Each named span needs a declared parameter, plane and x/y axis"
+                )
+            names.add(s["name"])
+    if t == "assembly_constraint":
+        for c in p["constraints"]:
+            if (
+                not isinstance(c, dict)
+                or set(c) - {"kind", "first_geometry", "second_geometry", "value"}
+                or c.get("kind") not in ("align", "angle", "tangent", "center")
+                or not all(
+                    isinstance(c.get(k), str) and c[k].strip()
+                    for k in ("first_geometry", "second_geometry")
+                )
+                or (
+                    "value" in c
+                    and (
+                        type(c["value"]) not in (int, float)
+                        or not isfinite(c["value"])
+                        or c["kind"] in ("center", "tangent")
+                    )
+                )
+            ):
+                raise ValueError(
+                    "Expected constraint kind and two geometry descriptions"
+                )
+    if t in ("derive", "projection", "rigid_group"):
+        refs = p.get("entities", p.get("occurrences", []))
+        if (
+            not all(isinstance(x, str) and x.strip() for x in refs)
+            or len(set(refs)) != len(refs)
+            or (t == "rigid_group" and a == "create" and len(refs) < 2)
+        ):
+            raise ValueError("Expected distinct entity or occurrence references")
+    if t == "motion_link" and a == "create" and p["first"] == p["second"]:
+        raise ValueError("Motion link needs two joints")
+    if t == "fastener" and len({tuple(x) for x in p["offsets"]}) != len(p["offsets"]):
+        raise ValueError("Duplicate placement")
 
 
 def validate(t, a, p):
@@ -166,7 +296,19 @@ def validate(t, a, p):
         "document",
         "snapshot",
         "compare",
+        "mechanics",
         "dfm",
+        "design_intent",
+        "design_audit",
+        "robustness_test",
+        "skeleton",
+        "external_component",
+        "assembly_constraint",
+        "edit_in_place",
+        "rigid_group",
+        "motion_link",
+        "bom",
+        "fastener",
     }:
         allowed.add("component")
     if t in {
@@ -184,6 +326,8 @@ def validate(t, a, p):
         allowed.add("name")
     if set(p) - allowed:
         raise ValueError(f"Unknown fields {sorted(set(p) - allowed)}")
+    if t in DESIGN_TOOLS:
+        validate_design(t, a, p)
     if t in DATA_SPECS or t == "document" and a in ("open", "save"):
         for key, value in p.items():
             if key in ("page_start", "limit"):

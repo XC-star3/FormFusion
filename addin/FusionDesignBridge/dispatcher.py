@@ -5,13 +5,21 @@ import adsk.core
 
 from . import segments
 from .handlers import assembly as asm
-from .handlers import data, output
+from .handlers import data, design, output
 from .handlers import features as ft
 from .handlers import inspection as i
 from .handlers import sketch as sk
 from .services.references import Context, require
 
 HANDLERS = {
+    "projection": design.projection,
+    "derive": design.derive,
+    "external_component": design.external_component,
+    "rigid_group": design.rigid_group,
+    "motion_link": design.motion_link,
+    "edit_in_place": design.edit_in_place,
+    "bom": design.bom,
+    "fastener": design.fastener,
     "hubs": data.hubs,
     "projects": data.projects,
     "folders": data.folders,
@@ -75,9 +83,10 @@ def execute(tool, action, params, document_id=None):
             "version": app.version,
             "segment_limit": 8,
             "parameter_owners": True,
+            "ground_to_parent": True,
             "document_id": current,
             "handlers": sorted(HANDLERS),
-            "bridge_version": "0.5.0",
+            "bridge_version": "0.6.0",
         }
     if (tool, action) == ("segment", "run"):
         return segments.run(params, document_id, execute)

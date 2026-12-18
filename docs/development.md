@@ -37,6 +37,7 @@ uv run ruff check src scripts addin tests
 |---|---|
 | [desktop_data.py](../tests/fusion/desktop_data.py) | 只读。登录 Fusion，启用两个桌面后端并使用 `auto`。比较活动 Hub 的项目 ID，抽查目录、文件和版本，只输出计数和检查结果 |
 | [live.py](../tests/fusion/live.py) | 在未保存的新设计上验证跨会话建模。设置 `FUSION_TEST_HTTP=1` 可使用另行启动的本机 HTTP 服务作为第二个客户端 |
+| [intent.py](../tests/fusion/intent.py) | 只读审查活动设计，在两个新建的未保存文档中验证双平面骨架及两组改参恢复。测试后切回原文档，保留测试标签页 |
 | [gallery.py](../tests/fusion/gallery.py) | 在混合设计中运行示例。检查时间线与特征作用对象，单件成功不能证明组合工作流通过 |
 
 ```powershell
@@ -44,6 +45,8 @@ uv run ruff check src scripts addin tests
 ```
 
 ### 工程工作流
+
+[机构计算](../src/fusion_mcp/mechanics.py)只接收数值，不连接 Fusion。修改公式或单位时同步核对[适用范围](tools.md#机构方案离线计算)和 [Skill 数值示例测试](../tests/test_mechanics.py)。测试直接读取三个参考主题，校验 MCP 输入并复算示例。协议测试通过 stdio 和 HTTP 复查工具、资源与提示词。
 
 运行 [engineering_live.py](../tests/fusion/engineering_live.py) 新建四个未保存设计，在真实 stdio 会话内改参并核对约束、孔位、体积、关节和局部干涉，向 `.local` 下的新目录导出 STEP。`gallery.py` 另测八个示例在同一混合文档中的行为。工艺审查器位于 [dfm.py](../src/fusion_mcp/dfm.py)，离线输入和实际文档参数共用相同计算。新增规则需写明适用工艺、计量单位、触发边界和依据，覆盖临界值及无效输入。
 

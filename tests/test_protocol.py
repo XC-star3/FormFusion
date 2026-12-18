@@ -72,6 +72,22 @@ async def contract(r, w):
             {"action": "inspect", "via": []},
         ]
         assert "Pocket" in ops["dfm"]["schema"]["$defs"]
+        reply = await s.call_tool(
+            "fusion_capabilities",
+            {"action": "list", "params": {"tool": "mechanics", "detail": True}},
+        )
+        capability = reply.structuredContent["result"]["operations"]["mechanics"]
+        assert capability["actions"] == [{"action": "check", "via": ["core"]}]
+        assert "SpurPair" in capability["schema"]["$defs"]
+        item = dict(id="feed", kind="screw", pitch_mm=2, starts=3, turns=0.5)
+        reply = await s.call_tool(
+            "fusion_mechanics", {"action": "check", "params": {"items": [item]}}
+        )
+        assert not reply.isError and reply.structuredContent["backend"] == "core"
+        assert (
+            reply.structuredContent["result"]["items"]["feed"]["metrics"]["travel_mm"]
+            == 3
+        )
         assert (
             await s.call_tool(
                 "fusion_files", {"action": "list", "params": {"limit": 101}}
@@ -100,6 +116,63 @@ async def contract(r, w):
         assert "fusion_export.step" in guide.contents[0].text
         prompt = await s.get_prompt("fusion_design", {"request": "draw test"})
         assert "draw test" in prompt.messages[0].content.text
+        for name in (
+            "structural-design",
+            "transmission",
+            "lightweighting",
+            "design-architecture",
+            "skeleton-modeling",
+            "distributed-assembly",
+            "resilient-modeling",
+            "assembly-relationships",
+            "design-robustness",
+        ):
+            topic = f"references/{name}.md"
+            assert topic in prompt.messages[0].content.text
+            resource = await s.read_resource(
+                next(x.uri for x in ls.resources if x.name == topic)
+            )
+            note = await s.call_tool(
+                "fusion_knowledge", {"action": "read", "params": {"topic": topic}}
+            )
+            assert resource.contents[0].text == note.structuredContent["result"]
+        for tool, action, params in [
+            ("design_intent", "plan", dict(parts=2, bom=True)),
+            (
+                "skeleton",
+                "plan",
+                dict(
+                    parameters={"pitch": 80},
+                    spans=[dict(name="Axis", parameter="pitch")],
+                ),
+            ),
+            (
+                "robustness_test",
+                "check",
+                dict(
+                    job={
+                        "parameters": {"edge": 10},
+                        "steps": [
+                            dict(
+                                operation="create_plate",
+                                length="$edge",
+                                width=10,
+                                thickness=2,
+                            )
+                        ],
+                    },
+                    cases=[
+                        dict(
+                            parameter="edge", value_mm=20, expected_size_mm=[20, 10, 2]
+                        )
+                    ],
+                ),
+            ),
+        ]:
+            reply = await s.call_tool(
+                "fusion_" + tool, {"action": action, "params": params}
+            )
+            assert not reply.isError and reply.structuredContent["backend"] == "core"
         res = await s.call_tool(
             "fusion_knowledge",
             {"action": "read", "params": {"topic": "examples/mounting-plate.json"}},
@@ -131,6 +204,37 @@ async def test_stdio(tmp_path):
         )
     ) as streams:
         await contract(*streams)
+
+
+async def test_compact_mechanics(tmp_path):
+    env = dict(
+        os.environ,
+        FUSION_MCP_HOME=str(tmp_path),
+        FUSION_MODE="compact",
+        FUSION_TRANSPORT="stdio",
+        FUSION_BACKEND="bridge",
+    )
+    async with (
+        stdio_client(
+            StdioServerParameters(
+                command=sys.executable, args=["-m", "fusion_mcp"], env=env
+            )
+        ) as streams,
+        ClientSession(*streams) as client,
+    ):
+        await client.initialize()
+        args = {
+            "tool": "mechanics",
+            "action": "check",
+            "params": {
+                "items": [dict(id="beam", kind="rectangle", width_mm=30, height_mm=4)]
+            },
+        }
+        reply = await client.call_tool("fusion_call", args)
+        row = reply.structuredContent["result"]["items"]["beam"]
+        assert row["metrics"]["second_moment_mm4"] == 160
+        args["params"]["items"][0]["height_mm"] = -4
+        assert (await client.call_tool("fusion_call", args)).isError
 
 
 def unused():

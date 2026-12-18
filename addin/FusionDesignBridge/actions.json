@@ -117,7 +117,8 @@
   "occurrence": [
     "get",
     "ground",
-    "position"
+    "position",
+    "ground_to_parent"
   ],
   "joint": [
     "list",
@@ -211,5 +212,34 @@
   "save": [
     "save",
     "save_as"
+  ],
+  "projection": [
+    "create"
+  ],
+  "derive": [
+    "create"
+  ],
+  "external_component": [
+    "list",
+    "insert",
+    "replace",
+    "update"
+  ],
+  "rigid_group": [
+    "list",
+    "create"
+  ],
+  "motion_link": [
+    "list",
+    "create"
+  ],
+  "edit_in_place": [
+    "get"
+  ],
+  "bom": [
+    "list"
+  ],
+  "fastener": [
+    "insert"
   ]
 }

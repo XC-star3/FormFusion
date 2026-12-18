@@ -6,7 +6,7 @@
 
 FormFusion 以 Fusion 为主设计环境。项目范围既包括 Fusion 原生建模，也包括接收外部设计、向专业工具交付模型，以及把反馈落实到 Fusion 主模型。
 
-当前版本为 **v0.5.0**。[更新记录](../CHANGELOG.md)列出已交付功能。以下计划按验收结果推进，版本号暂定。
+当前版本为 **v0.6.0**。[更新记录](../CHANGELOG.md)列出已交付功能。以下计划按验收结果推进，版本号暂定。
 
 ## 如何衡量进展
 
@@ -23,6 +23,7 @@ FormFusion 以 Fusion 为主设计环境。项目范围既包括 Fusion 原生�
 | v0.3.0 已交付 | 连接复用与 Bridge 分段批处理 | 同一模型对比逐步调用、复用连接、插件内分段执行。界面保持响应，取消或失败时能定位最后完成的步骤 |
 | v0.4.0 已交付 | 增量状态、视觉反馈和按需加载工具 | 修改一个孔径后，返回变化的参数、受影响的特征和实测结果。可选同视角前后截图，纯文本客户端也能验收 |
 | v0.5.0 已交付 | 参数化建模与工程设计增强。增加 CNC 与 FDM 预检、改参验证和 Skill 工艺指导 | 对安装板、法兰、外壳和转轴装配进行改参回归，记录约束、几何、运动及导出结果 |
+| v0.6.0 已交付 | 意图驱动设计、参数骨架、分布式装配、结构设计、传动与轻量化 | 离线复算机构案例，审查组件归属，在隔离文档实测骨架与改参恢复。新增装配接口的实机覆盖见[测试报告](test-report.md) |
 | 后续 · 跨软件协作 | 围绕同一版 Fusion 设计组织文件交接，按需对接外部 Skill 或 MCP | 逐项记录 Fusion 导出、接收端读取、下游结果和反馈回验，标出未验证的环节 |
 | 后续 · 多客户端接续 | 将写入绑定到会话与目标文档，重连后重新识别目标 | 客户端 A 建模、B 修改、A 复核。竞争写入、断线和人工切换文档时不误写、不重复提交 |
 
@@ -62,13 +63,14 @@ FormFusion 以 Fusion 为主设计环境。项目范围既包括 Fusion 原生�
 
 **FormFusion aims to offer the most complete feature set, strongest engineering design capabilities and broadest AI compatibility of any MCP + Skill system in the Autodesk Fusion ecosystem.**
 
-The [current release](../CHANGELOG.md) is **v0.5.0**. Future milestones are proposals. Track coverage by Fusion version and backend, verify editable design intent after parameter changes, and distinguish live AI clients from SDK and configuration tests.
+The [current release](../CHANGELOG.md) is **v0.6.0**. Future milestones are proposals. Track coverage by Fusion version and backend, verify editable design intent after parameter changes, and distinguish live AI clients from SDK and configuration tests.
 
 | Stage | Acceptance criteria |
 |---|---|
 | v0.3.0 · Delivered · Communication and batching | Compare per-step calls, connection reuse and bounded batches in Bridge. Keep Fusion responsive and report completed steps on failure or cancellation. |
 | v0.4.0 · Delivered · Feedback and tool discovery | After a hole diameter change, return parameter differences, affected features and measurements. Offer matching viewport captures on demand and let text-only clients verify the result. |
 | v0.5.0 · Delivered · Parametric design and engineering | Rebuild a plate, flange, enclosure and shaft assembly after edits. Check constraints, dimensions, interference, motion, timeline health and exports. Extend the Skill with methods for diagnosis and recovery. |
+| v0.6.0 · Delivered · Design intent and engineering review | Compare transmissions, sections and mass changes. Audit ownership, create a skeleton, manage linked assemblies and verify parameter changes in isolation. See [test coverage](test-report.md) for desktop limits. |
 | Cross-application collaboration | Track the Fusion revision, exported artifact, receiving application checks and feedback applied to the design. Report unverified steps explicitly. |
 | Client handoff | Have one AI client create a design, another edit it and the first verify it. Check session and document identity across conflicting writes, reconnects and manual document changes. |
 

@@ -5,12 +5,36 @@ import weakref
 from mcp import types as mt
 from mcp.server.lowlevel import Server
 
-from .catalog import DATA_SPECS, GROUPS, OPS, OPTIONS, SECTIONS, SPECS
+from .catalog import (
+    DATA_SPECS,
+    DESIGN_FLAGS,
+    DESIGN_TOOLS,
+    GROUPS,
+    OPS,
+    OPTIONS,
+    SECTIONS,
+    SPECS,
+)
 from .dfm import Review
 from .engine import Engine, UnknownOutcome
 from .knowledge import entries, read
+from .mechanics import Mechanics
+from .robustness import Trial
 
 EXTRA = {
+    "design_intent": "Choose part, hybrid or assembly from independent part count and design goals. get reads the active design with document_id.",
+    "design_audit": "Check a batch job offline or inspect owners, parameters, timeline and assembly structure using document_id.",
+    "skeleton": "Plan a batch or create a NEW unsaved part with driven construction lines. Each span names a declared length parameter.",
+    "robustness_test": "Preflight or rebuild a job in a NEW unsaved document. Test one length at a time, verify and restore it. No existing document_id.",
+    "assembly_constraint": "Plan Fusion UI constraints only. No CAD changes. Align offset in mm, angle in deg.",
+    "external_component": "Linked Fusion design insert, replace or update. Check reference versions and shared impact first.",
+    "edit_in_place": "Read current edit target and external reference for manual Edit In Place. Does not start an edit.",
+    "bom": "Count occurrences by definition. Leaf components by default. Optional direct body materials and mass in kg.",
+    "fastener": "Place linked fasteners from one supplied library design file at distinct xyz offsets (mm). Does not infer sizing.",
+    "motion_link": "Link two revolute or slider joints with positive travel amounts in deg or mm. Use reverse to change direction.",
+    "rigid_group": "Lock relative positions of already positioned occurrences. Child inclusion defaults to false.",
+    "projection": "Project Bridge references to a sketch. Associative by default.",
+    "derive": "Derive selected root entities from a different saved open Fusion document. Source and target must be distinct.",
     "hubs": "Desktop account hubs. get defaults to active hub. No hub switch.",
     "projects": "List or filter projects by substring. Defaults to the active hub. get returns root_folder_id.",
     "folders": "Get folder metadata or list direct subfolders. Pass folder_id OR project_id (root, optional hub_id).",
@@ -24,6 +48,7 @@ EXTRA = {
     "native": "Only call discovered CRUD schemas. Native integer references are not Bridge tokens. Never execute code.",
     "document": "New unsaved design unless opening/activating existing. Save only on explicit request.",
     "plate": "Create or verify an origin-based plate with optional four through-holes and outer fillets. verify needs body and document_id.",
+    "mechanics": "Offline spur gear, chain, timing belt, screw, rectangular section and mass comparisons. Numeric inputs in named units. No CAD reads or strength approval.",
     "dfm": "Read-only CNC/FDM design review. check uses literal lengths. inspect resolves $user_parameter against document_id. Review findings are advisory.",
     "knowledge": "Read engineering notes or examples. Pass relative topic from list.",
     "export": "Absolute local path, extension matching action, never overwrite.",
@@ -32,6 +57,7 @@ EXTRA = {
     "constraints": "Pass ordered Bridge entity tokens on one sketch.",
     "parameters": "Numbers default to mm. String expressions preserve parameter links.",
     "component": "Use exact occurrence paths to target nested components.",
+    "occurrence": "ground pins in space. ground_to_parent locks relative to the parent (Bridge 0.6+).",
     "joint": "As-built joints. kind rigid/revolute/slider/cylindrical/pin_slot/planar/ball.",
     "feature": "operation_type new/cut/join/intersect. Profile index is zero-based.",
     "snapshot": "Save local metadata. measure=true includes root cylinders. Optional named view stores a PNG and requires document_id.",
@@ -39,8 +65,69 @@ EXTRA = {
 }
 
 
+def design_hints():
+    label = {"type": "string", "minLength": 1}
+    vector = {
+        "type": "array",
+        "minItems": 3,
+        "maxItems": 3,
+        "items": {"type": "number"},
+    }
+
+    def sequence(item, limit=100, minimum=1):
+        return {"type": "array", "minItems": minimum, "maxItems": limit, "items": item}
+
+    kinds = {
+        "parts": {"type": "integer", "minimum": 1},
+        "job": {
+            "type": "object",
+            "description": "Self-contained fusion_batch params, without document_id.",
+        },
+        "parameters": {"type": "object"},
+        "cases": sequence(Trial.model_json_schema(), 12),
+        "offset": vector,
+        "offsets": sequence(vector, 32),
+        "entities": sequence(label),
+        "occurrences": sequence(label, minimum=2),
+        "spans": sequence(
+            {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["name", "parameter"],
+                "properties": {
+                    "name": label,
+                    "parameter": label,
+                    "axis": {"enum": ["x", "y"]},
+                    "plane": {"enum": ["XY", "XZ", "YZ"]},
+                },
+            },
+            20,
+        ),
+        "constraints": sequence(
+            {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["kind", "first_geometry", "second_geometry"],
+                "properties": {
+                    "kind": {"enum": ["align", "angle", "center", "tangent"]},
+                    "first_geometry": label,
+                    "second_geometry": label,
+                    "value": {"type": "number"},
+                },
+            }
+        ),
+        **{
+            k: {"type": "number", "exclusiveMinimum": 0}
+            for k in ("value_one", "value_two")
+        },
+        **{k: {"type": "boolean"} for k in DESIGN_FLAGS},
+    }
+    return kinds
+
+
 def definitions(mode):
     out = []
+    design_fields = design_hints()
     for t, actions in OPS.items():
         if mode == "compact" and t not in {
             "status",
@@ -130,6 +217,13 @@ def definitions(mode):
                 }
         if t == "capabilities":
             hints["group"] = {"type": "string", "enum": sorted(GROUPS)}
+        if t in DESIGN_TOOLS:
+            if t in ("projection", "derive"):
+                fields.add("component")
+            hints = {
+                k: design_fields.get(k, {"type": "string", "minLength": 1})
+                for k in sorted(fields)
+            }
         if t in ("snapshot", "compare", "inspect"):
             extra = (
                 []
@@ -172,6 +266,7 @@ def definitions(mode):
         }
         if (
             mode == "full"
+            or t in DESIGN_TOOLS
             or t in DATA_SPECS
             or t
             in (
@@ -204,10 +299,10 @@ def definitions(mode):
                 "type": "object",
                 "description": "Optional fusion_dfm inputs. Read group=review with detail=true for the schema.",
             }
-        if t == "dfm" or (t == "batch" and mode == "full"):
-            review = Review.model_json_schema()
+        if t in ("dfm", "mechanics") or (t == "batch" and mode == "full"):
+            review = (Mechanics if t == "mechanics" else Review).model_json_schema()
             schema["$defs"] = review.pop("$defs")
-            if t == "dfm":
+            if t != "batch":
                 schema["properties"]["params"] = review
                 schema["required"].append("params")
             else:
@@ -254,7 +349,7 @@ def definitions(mode):
 def create(cfg):
     app = Server(
         "fusion-design",
-        version="0.5.0",
+        version="0.6.0",
         instructions="FormFusion for Autodesk Fusion. Use fusion_status then fusion_capabilities. Existing-design writes need document_id. Units mm/deg. Check geometry after changes. Read fusion_knowledge SKILL.md for workflow.",
     )
     engine = Engine(cfg)
@@ -299,7 +394,7 @@ def create(cfg):
                     )
                 )
             failed = (
-                t in ("task", "batch")
+                t in ("task", "batch", "robustness_test", "skeleton", "fastener")
                 and isinstance(data, dict)
                 and data.get("state") in ("failed", "partial", "unknown", "cancelled")
             )

@@ -45,7 +45,7 @@ FormFusion 是以 **Autodesk Fusion 为主设计环境**的 MCP + Skill 系统�
 ```
 
 1. **启用桌面连接。** 启动并登录 Fusion，在「首选项 → 常规 → API」启用 Fusion MCP Server。在「实用程序 → 脚本和加载项」确认 `FusionDesignBridge` 正在运行。若安装时 Fusion 已打开，停止后重新运行该加载项。
-2. **检查连接。** 运行 `.\scripts\doctor.ps1`。同时看到 `native connected` 和 `bridge connected` 时可使用两个后端。v0.5.0 的 Bridge 注册 38 个处理模块，官方工具数由当前版本和许可决定。
+2. **检查连接。** 运行 `.\scripts\doctor.ps1`。同时看到 `native connected` 和 `bridge connected` 时可使用两个后端。v0.6.0 的 Bridge 注册 46 个处理模块，官方工具数由当前版本和许可决定。
 3. **选择客户端。** 只配置实际使用的客户端，或手动导入模板。重载客户端的 MCP 连接后，先调用 `fusion_status`，再调用 `fusion_capabilities`。
 4. **第一次试用建议只读。** “列出 Fusion 当前 Hub 的项目，显示前 10 个。不要打开或修改任何设计。” 再让 AI 按项目列出根目录文件和子文件夹。
 
@@ -126,7 +126,7 @@ flowchart TB
 | PrusaSlicer 切片 | 导出 3MF 或 STL，记录外形尺寸 | 核对尺寸、摆放方向和切片预览 |
 | AutoCAD 制图、Mastercam 工艺准备 | 按用途导出草图 DXF 或实体 STEP | 分别完成制图或工艺验证，检查轮廓、基准和版本 |
 
-**当前能力**　v0.5.0 提供 Fusion 侧文件导入、导出和[协作指引](skills/fusion-design/references/interoperability.md)。外部步骤由相应软件、已接入的工具或人工完成。导出成功只证明文件已生成，接收端的执行结果需单独验证。具体计划见[协作路线](docs/roadmap.md#跨软件协作)。
+**当前能力**　v0.6.0 提供 Fusion 侧文件导入、导出和[协作指引](skills/fusion-design/references/interoperability.md)。外部步骤由相应软件、已接入的工具或人工完成。导出成功只证明文件已生成，接收端的执行结果需单独验证。具体计划见[协作路线](docs/roadmap.md#跨软件协作)。
 
 ## 桌面数据工具
 
@@ -181,7 +181,9 @@ flowchart TB
 
 ## 建模能力与工作流
 
-**v0.5.0 工程评审**　`fusion_batch.check` 检查依赖、循环引用和四孔板的圆角破边风险。`fusion_dfm.check` 可离线评审 CNC 孔与型腔、FDM 壁厚与试片、孔轴间隙。改参后用 `fusion_dfm.inspect` 读回用户参数，再用 `fusion_plate.verify` 对照板件几何。[输入示例与范围](docs/tools.md#工程预检与改参复核)
+**v0.6.0 意图驱动设计**　按独立零件、复用和物料清单选择设计类型。生成参数骨架，审查组件归属与多实体项，管理外部组件、刚性组和运动关联。用隔离配方改参、实测并恢复。[操作示例和限制](docs/tools.md#意图骨架与装配验收)
+
+**工艺评审**　`fusion_batch.check` 检查依赖、循环引用和四孔板的圆角破边风险。`fusion_dfm.check` 可离线评审 CNC 孔与型腔、FDM 壁厚与试片、孔轴间隙。改参后用 `fusion_dfm.inspect` 读回用户参数，再用 `fusion_plate.verify` 对照板件几何。[输入示例与范围](docs/tools.md#工程预检与改参复核)
 
 用 `fusion_capabilities.list` 的 `group` 按需发现工具。改参前用 `fusion_snapshot.take` 采集尺寸，改后用 `fusion_compare.delta` 查看变化、受影响特征和可选的同视角截图。见[增量验收](docs/tools.md#按需发现和增量验收)。
 
@@ -205,7 +207,9 @@ Bridge 复用本机连接，按依赖分段执行批任务。用 `fusion_task.ge
 
 > 读取当前设计、用户参数和时间线。确认是刚建的安装板后，把长度改成 160、厚度改成 10、孔径改成 8。核对四个孔心坐标和体积，报告检查结果。
 
-[FormFusion Skill](skills/fusion-design/SKILL.md) 含 16 篇参考和 [8 个任务示例](skills/fusion-design/examples)。支持 Agent Skills 的客户端可直接加载目录，其他客户端可用 `fusion_knowledge`、`fusion://knowledge/SKILL.md` 或 `fusion_design` 提示词。工程知识和工作流不依赖特定 AI 平台。
+**评审机构方案**　按[结构设计](skills/fusion-design/references/structural-design.md)梳理工况和传力路径，比较[传动方案](skills/fusion-design/references/transmission.md)，再核对[轻量化](skills/fusion-design/references/lightweighting.md)对刚度和关节重力矩的影响。用 [`fusion_mechanics.check`](docs/tools.md#机构方案离线计算) 离线复算尺寸和前后差异。强度和寿命需另行验证。
+
+[FormFusion Skill](skills/fusion-design/SKILL.md) 含 25 篇参考和 [8 个任务示例](skills/fusion-design/examples)。支持 Agent Skills 的客户端可直接加载目录，其他客户端可用 `fusion_knowledge`、`fusion://knowledge/SKILL.md` 或 `fusion_design` 提示词。工程知识和工作流不依赖特定 AI 平台。
 
 ## 配置与维护
 
@@ -223,7 +227,7 @@ segment_size = 6
 ```
 
 - `backend` 可选 `auto`、`native`、`bridge`。只用官方后端时，无法使用插件提供的完整目录、版本、导入和参数化批处理。只用插件时，可按目录查文件，无法使用官方全局搜索。
-- `mode` 可选 `compact`（6 个入口，通过 `fusion_call` 分派）、`standard`（48 个工具）和 `full`（49 个工具，增加受限的 `fusion_native`）。
+- `mode` 可选 `compact`（6 个入口，通过 `fusion_call` 分派）、`standard`（62 个工具）和 `full`（63 个工具，增加受限的 `fusion_native`）。
 - 三个端口必须不同。修改官方端口时同步调整 Fusion 首选项。修改加载项端口后重新安装并重载插件。`timeout` 为服务等待秒数，耗时操作超时后先查实际状态。
 
 | 任务 | PowerShell 命令及影响 |
@@ -313,7 +317,7 @@ Install Autodesk Fusion, Python 3.12 and [uv](https://docs.astral.sh/uv/). Choos
 ```
 
 1. **Enable the desktop backends.** Sign in to Fusion and enable Fusion MCP Server under Preferences → General → API. In Utilities → Scripts and Add-Ins, check that `FusionDesignBridge` is running. If Fusion was open during installation, stop and start the add-in.
-2. **Check the connection.** Run `.\scripts\doctor.ps1`. Look for `native connected` and `bridge connected`. Bridge v0.5.0 registers 38 handlers. Autodesk's tool list depends on the Fusion build and license.
+2. **Check the connection.** Run `.\scripts\doctor.ps1`. Look for `native connected` and `bridge connected`. Bridge v0.6.0 registers 46 handlers. Autodesk's tool list depends on the Fusion build and license.
 3. **Connect your client.** Configure the clients you use or import a generated template. Reload the MCP connection, then call `fusion_status` and `fusion_capabilities`.
 4. **Start with a read-only request.** Try “List the first ten projects in the active Fusion hub. Leave all designs closed and unchanged.” Then ask for the files and subfolders at the root of a project.
 
@@ -394,7 +398,7 @@ For an electronics enclosure, define the wall thickness, hole positions and asse
 | Slice in PrusaSlicer | Export 3MF or STL and record overall dimensions | Verify size, orientation and the slice preview |
 | Draft in AutoCAD or prepare work in Mastercam | Export a sketch as DXF or a solid as STEP | Check profiles, datums and revisions before drafting or process verification |
 
-**Current coverage.** v0.5.0 provides Fusion-side file import, export and [handoff guidance](skills/fusion-design/references/interoperability.md). A separate application, connected tool or human operator carries out the downstream work. Verify the receiving side independently before reporting success. See the [roadmap](docs/roadmap.md#english).
+**Current coverage.** v0.6.0 provides Fusion-side file import, export and [handoff guidance](skills/fusion-design/references/interoperability.md). A separate application, connected tool or human operator carries out the downstream work. Verify the receiving side independently before reporting success. See the [roadmap](docs/roadmap.md#english).
 
 ### Desktop data tools
 
@@ -452,7 +456,9 @@ Bridge stops if the destination already contains a file with that name. A respon
 
 ### Modeling capabilities and workflow
 
-**v0.5.0 design review**　`fusion_batch.check` checks dependencies, cycles and rounded plate clearances. Use `fusion_dfm.check` offline for CNC holes and pockets, FDM walls and coupons, or worst-case fits. After edits, bind `$parameter` values with `fusion_dfm.inspect` and compare measured plate geometry with `fusion_plate.verify`. Findings are advisory. Supplier checks are opt-in.
+**v0.6.0 intent-driven design**　Choose a design type, plan a skeleton, audit component ownership and review multi-body definitions. Manage linked components, rigid groups, motion links and BOM counts. Test and restore parameter changes in a new unsaved design. [Examples and scope](docs/tools.md#意图骨架与装配验收)
+
+**Manufacturing review**　`fusion_batch.check` checks dependencies, cycles and rounded plate clearances. Use `fusion_dfm.check` offline for CNC holes and pockets, FDM walls and coupons, or worst-case fits. After edits, bind `$parameter` values with `fusion_dfm.inspect` and compare measured plate geometry with `fusion_plate.verify`. Findings are advisory. Supplier checks are opt-in.
 
 Filter `fusion_capabilities.list` by `group`. Use `fusion_snapshot.take` with `measure=true` before editing and `fusion_compare.delta` afterwards for changed fields, feature owners and optional paired images.
 
@@ -476,7 +482,9 @@ Check `via` in `fusion_capabilities` for each action. An empty array means the a
 
 > Read the active design, user parameters and timeline. Confirm that this is the mounting plate. Change its length to 160 mm, thickness to 10 mm and hole diameter to 8 mm. Report the four hole centers and measured volume.
 
-The [FormFusion Skill](skills/fusion-design/SKILL.md) contains 16 references and [eight example workflows](skills/fusion-design/examples). Clients that support Agent Skills can load the directory directly. Others can use the `fusion_knowledge` tool, the `fusion://knowledge/SKILL.md` resource or the `fusion_design` prompt. The engineering notes are written primarily in Chinese.
+**Review a mechanism.** Trace [load paths](skills/fusion-design/references/structural-design.md), compare [transmissions](skills/fusion-design/references/transmission.md) and assess how [weight reduction](skills/fusion-design/references/lightweighting.md) changes stiffness and gravity moments. [`fusion_mechanics.check`](docs/tools.md#机构方案离线计算) computes geometry and compares declared inputs offline. Verify strength and service life separately.
+
+The [FormFusion Skill](skills/fusion-design/SKILL.md) contains 25 references and [eight example workflows](skills/fusion-design/examples). Clients that support Agent Skills can load the directory directly. Others can use the `fusion_knowledge` tool, the `fusion://knowledge/SKILL.md` resource or the `fusion_design` prompt. The engineering notes are written primarily in Chinese.
 
 ### Configuration and maintenance
 
@@ -494,7 +502,7 @@ segment_size = 6
 ```
 
 - `backend` accepts `auto`, `native` or `bridge`. Native-only mode lacks full folder browsing, version history, imports and parametric batches. Bridge-only mode supports folder searches but lacks the native global search index.
-- `mode` accepts `compact` (6 entry points including `fusion_call`), `standard` (48 tools) or `full` (49 tools including restricted `fusion_native` operations).
+- `mode` accepts `compact` (6 entry points including `fusion_call`), `standard` (62 tools) or `full` (63 tools including restricted `fusion_native` operations).
 - Assign three different ports. Match the native port in Fusion Preferences. After changing the Bridge port, rerun the installer and reload the add-in. The `timeout` value is in seconds. Check the actual state before retrying any timed-out operation.
 
 | Task | PowerShell command and effect |

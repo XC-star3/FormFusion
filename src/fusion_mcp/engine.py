@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 
 from filelock import FileLock, Timeout
 
-from . import api_docs, dfm
+from . import api_docs, design, dfm, mechanics, robustness
 from .backends import (
     Bridge,
     Native,
@@ -127,7 +127,12 @@ class Engine:
                 if t == "api_search" and api_docs.DEFS.is_dir():
                     via.append("local-definitions")
                 if (
-                    t in ("status", "capabilities", "task", "knowledge")
+                    (t, a) in design.OFFLINE
+                    or (
+                        (t, a) in design.REQUIRES
+                        and design.REQUIRES[t, a].issubset(handlers)
+                    )
+                    or t in ("status", "capabilities", "task", "knowledge", "mechanics")
                     or t in ("batch", "dfm")
                     and a == "check"
                     or t == "dfm"
@@ -144,7 +149,8 @@ class Engine:
                     t,
                     a,
                 ) not in [("inspect", "timeline"), ("inspect", "licensing")]:
-                    via.append("bridge")
+                    if a != "ground_to_parent" or out["bridge"].get("ground_to_parent"):
+                        via.append("bridge")
                 if out["native"]:
                     if t == "native" and (a == "schema" or a in self.native.tools):
                         via.append("native")
@@ -267,6 +273,16 @@ class Engine:
                 await self.bridge.call("parameters", "list", {}, doc)
             )
             return "bridge", dict(dfm.evaluate(p, values), document_id=doc)
+        if t in ("design_audit", "design_intent"):
+            if not doc:
+                raise ValueError("Pass document_id for a live design review")
+            if t == "design_audit":
+                return "core", await design.inspect(self.bridge, doc)
+            data = await self.bridge.call("inspect", "summary", {}, doc)
+            return "core", dict(
+                document_id=data["document_id"],
+                intent=design.INTENTS.get(data.get("design_intent"), "unknown"),
+            )
         if t == "plate" and a == "verify":
             if not doc:
                 raise ValueError("Pass document_id for plate verification")
@@ -330,16 +346,24 @@ class Engine:
         plans = preflight(steps, lengths)
         review = r.params.get("review")
         report = dfm.evaluate(review, lengths) if review is not None else None
+        architecture = design.review_steps(
+            steps, r.params.get("intent", "part" if not r.document_id else "existing")
+        )
         if r.action == "check":
             return {
-                "valid": True,
+                "valid": architecture["compatible"],
                 "steps": [[key, t, a] for key, t, a, _ in steps],
                 "validation": "contracts, parameter order and resolvable plate geometry",
                 "plates": plans,
+                "architecture": architecture,
                 "review": report,
             }
         if self.cfg.backend == "native":
             raise Unavailable("Batch requires FusionDesignBridge for stable references")
+        if not r.document_id and not architecture["compatible"]:
+            raise ValueError(
+                "Batch conflicts with new design intent. Use hybrid for internal components or model standalone parts."
+            )
         key = uid()
         record = {
             "task_id": key,
@@ -461,6 +485,31 @@ class Engine:
         a = r.action or next(iter(OPS[t]))
         p = r.params
         validate(t, a, p)
+        if (t, a) == ("design_intent", "plan"):
+            return "core", design.intent_plan(p)
+        if (t, a) == ("design_audit", "check"):
+            return "core", design.check_job(p["job"])
+        if t == "assembly_constraint":
+            return "core", design.constraint_plan(p)
+        if t == "skeleton":
+            plan = design.skeleton_job(p)
+            if a == "plan":
+                return "core", plan
+            if r.document_id:
+                raise ValueError(
+                    "Skeleton create makes a new unsaved part. Use the reviewed plan with batch for existing designs."
+                )
+            return "bridge", await self.batch(
+                Request(action="run", params=plan["job"]), session
+            )
+        if t == "robustness_test":
+            if a == "check":
+                return "core", robustness.prepare(p)
+            if r.document_id:
+                raise ValueError("Robustness tests only run on a new unsaved design")
+            return "bridge", await robustness.run(self, p, session)
+        if t == "mechanics":
+            return "core", mechanics.evaluate(p)
         if t == "dfm" and a == "check":
             return "core", dfm.evaluate(p)
         if t == "knowledge":
@@ -480,6 +529,7 @@ class Engine:
                 checkpoint = None
                 if (
                     (t == "parameters" and a in ("set", "update"))
+                    or (t == "external_component" and a in ("replace", "update"))
                     or t == "save"
                     or (t, a) == ("document", "save")
                     or (t == "modify" and a == "delete")

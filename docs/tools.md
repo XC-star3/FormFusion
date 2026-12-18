@@ -2,7 +2,7 @@
 
 [项目首页](../README.md) · [示例任务](#示例任务) · [接口索引](#接口索引) · [兼容性与实测](test-report.md)
 
-所有客户端通过 MCP tools/list 查询输入。工具名采用 fusion_ 前缀。standard 为 48 个工具，full 额外提供受限的 fusion_native 及更多字段说明。compact 保留状态、能力、知识、批任务、任务管理和 fusion_call。精简模式下调用 fusion_call 时增加 tool 字段，例如 "inspect"。
+所有客户端通过 MCP tools/list 查询输入。工具名采用 fusion_ 前缀。standard 为 62 个工具，full 额外提供受限的 fusion_native 及更多字段说明。compact 保留状态、能力、知识、批任务、任务管理和 fusion_call。精简模式下调用 fusion_call 时增加 tool 字段，例如 "inspect"。
 
 ## 单步调用
 
@@ -64,6 +64,63 @@ fusion_batch 的 params 直接使用示例 JSON 内容。action=check 离线校�
 
 units 指批任务中用户参数的默认单位，普通步骤坐标仍按 mm 处理。复合板件接受正长度数值、带单位长度或已存在的长度参数名。以 @步骤名.字段.序号 引用结果。步骤上限 100。background=true 返回 task_id，通过 fusion_task.get 查询。取消只阻止尚未执行的步骤。遇到 partial、unknown 时检查 done、step、document_id、实际时间线及几何。已有设计的批任务及关键修改会记录本地检查快照。快照不能复原设计。
 
+## 意图骨架与装配验收
+
+先用 `fusion_design_intent.plan` 评估独立零件数和交付目标。`concept` 表示概念探索，`reuse`、`collaboration`、`bom`、`production` 会提高独立文件的优先级。零件数量仅作提示。`get` 和 `fusion_design_audit.inspect` 读取活动设计，均需 document_id。旧 Bridge 缺少实体计数时会逐实例读取。多实体、层级、陈旧引用、时间线和欠约束提示用于人工复核，工具不会重组模型。
+
+```json
+{"name":"fusion_design_intent","arguments":{"action":"plan","params":{"parts":9,"bom":true,"reuse":true}}}
+```
+
+```json
+{"name":"fusion_skeleton","arguments":{"action":"plan","params":{"parameters":{"joint_pitch":120,"brace":"joint_pitch / 2"},"spans":[{"name":"Pitch","parameter":"joint_pitch"},{"name":"Brace","parameter":"brace","axis":"y","plane":"XZ"}]}}}
+```
+
+`plan` 返回可审查的 job，每条构造线从指定平面的原点沿局部轴延伸，最多 20 条。`create` 只新建未保存的 Part。用 `fusion_design_audit.check` 传 `{"job": ...}` 查看参数依赖、特征归属与顺序。`fusion_batch.check` 的 architecture 返回同类风险。新建 Part 内创建组件或在新建 Assembly 中直接构造零件会使 valid 为 false，run 在创建文档前拒绝。使用 Hybrid 时按实例路径显式指定 component。
+
+```json
+{"name":"fusion_robustness_test","arguments":{"action":"check","params":{"job":{"parameters":{"length_mm":120},"steps":[{"operation":"create_plate","length":"$length_mm","width":80,"thickness":8}]},"cases":[{"parameter":"length_mm","value_mm":160,"expected_size_mm":[160,80,8]}]}}}
+```
+
+`run` 只在新建的未保存文档中同步重建 Part 或 Hybrid 配方，禁止导出。最多 12 次独立字面长度试验。每次记录依赖、尺寸、健康和约束，尝试恢复并读回。可选 component 限定局部实体范围。expected_size_mm 需一个实体，省略时不会判定尺寸是否符合目标。检查每项 passed、restored 及附加 review。状态 unknown 时先检查测试文档，避免重放。task_id 只跟踪建模阶段。
+
+下列操作需要 Bridge 0.6.0。所有已有设计写入带目标 document_id，先查 `fusion_capabilities`。新增工具通过独立调用执行，不嵌入批任务。
+
+| 工具 | 用法与范围 |
+|---|---|
+| projection、derive | 前者按 Bridge 引用投影到指定草图，linked 默认 true。后者从另一已打开、已保存且无修改的文档派生根层几何，favorites 可选。可传目标 component |
+| external_component、fastener | 用 file_id 关联插入同项目的 Fusion 设计。offset 是毫米三元组，紧固件 offsets 最多 32 处，仅做平移。replace 和 update 作用于直接外部子件，替换默认单实例，更新可能影响共享引用。失败先查实际实例 |
+| occurrence、rigid_group、motion_link | ground 是 Pin，ground_to_parent 随父级固定。刚性组至少两个实例。联动仅支持转动或滑动，value_one 和 value_two 分别为对应关节的正角度或正行程，reverse 控制反向 |
+| edit_in_place、bom | 前者只读外部引用和活动组件，编辑及同步在界面执行。后者默认按叶组件定义统计，include_assemblies 加入父级，materials 附单件直接实体的材料和质量（kg），需复核遗漏和采购边界 |
+
+`fusion_assembly_constraint.plan` 可离线描述对齐、角度、相切或居中，value 仅用于对齐偏移（mm）和角度（deg）。它只返回手工执行计划。详见[装配关系](../skills/fusion-design/references/assembly-relationships.md)和[分布式装配](../skills/fusion-design/references/distributed-assembly.md)。
+
+```json
+{"name":"fusion_assembly_constraint","arguments":{"action":"plan","params":{"first":"Seat:1","second":"Frame:1","constraints":[{"kind":"align","first_geometry":"底面","second_geometry":"安装面","value":0}]}}}
+```
+
+## 机构方案离线计算
+
+`fusion_mechanics.check` 在本地计算已声明的数值。`items` 包含 1–80 项，`id` 在请求内唯一。字段名标明单位，使用 JSON 数字，齿数与头数用整数。读取 `result.items.<id>.metrics`。无需启动 Fusion，工具不读取模型、不解析参数表达式，也不作为 `fusion_batch` 步骤或工艺 `review` 使用。
+
+| kind | 输入与适用条件 | 返回量 |
+|---|---|---|
+| `spur_pair` | 主从轮 `driver_teeth`、`driven_teeth` 和 `module_mm`，标准外啮合无变位直齿轮 | 两轮分度圆直径、速比大小、标准中心距 |
+| `chain` | 主从轮齿数和 `pitch_mm`，滚子链 | 两轮分度圆直径、平均速比大小 |
+| `timing_belt` | 主从轮齿数、`pitch_mm` 和 `center_mm`，开口双轮且无张紧轮 | 节圆直径、速比大小、理论节线长和小轮包角 |
+| `screw` | `pitch_mm`、`starts` 和相对转数 `turns`，前进为正 | 导程和有符号位移 |
+| `rectangle` | `width_mm` 和垂直中性轴的 `height_mm`，实心矩形 | 面积、截面二次矩、抗弯截面系数 |
+| `mass_change` | `before` 和 `after` 各含 `mass_kg`，可成对补充有效重力臂 `arm_mm` 或同工况刚度 `stiffness_n_per_mm` | 节省质量和百分比，按输入给出重力矩、刚度损失率。减重与刚度损失均为正才返回两者百分比的比值 |
+
+```json
+{"name":"fusion_mechanics","arguments":{"action":"check","params":{"items":[
+  {"id":"pair","kind":"spur_pair","driver_teeth":20,"driven_teeth":40,"module_mm":1.5},
+  {"id":"wrist","kind":"mass_change","before":{"mass_kg":0.5,"arm_mm":400},"after":{"mass_kg":0.4,"arm_mm":550}}
+]}}}
+```
+
+上例速比大小为 2，中心距为 45 mm。腕部减重 0.1 kg，给定姿态下重力矩却从 1.962 增到 2.1582 N·m。计算假设与更多可运行输入见[结构设计](../skills/fusion-design/references/structural-design.md)、[传动机构](../skills/fusion-design/references/transmission.md)和[轻量化](../skills/fusion-design/references/lightweighting.md)。结果不判定强度、驱动能力或安全性。实际制造尺寸另交 `fusion_dfm` 复核。
+
 ## 工程预检与改参复核
 
 `fusion_dfm.check` 可离线使用。传入 1–80 个有唯一 id 的检查项，长度默认 mm，也可以写 cm 或 in。输入公差以对称的单边偏差绝对值表示，间隙为直径间隙。`features` 中的项目由调用方声明。它不扫描任意模型猜测加工特征。
@@ -116,6 +173,58 @@ units 指批任务中用户参数的默认单位，普通步骤坐标仍按 mm �
 ## 接口索引
 
 下面每项以操作名开头，后跟 params 内的字段。问号表示可选。配置和后端以当前会话为准。
+
+### fusion_design_intent
+
+`plan parts ?concept ?reuse ?collaboration ?bom ?production` · `get`
+
+### fusion_design_audit
+
+`check job` · `inspect`
+
+### fusion_robustness_test
+
+`check job cases` · `run job cases`
+
+### fusion_skeleton
+
+`plan parameters spans` · `create parameters spans`
+
+### fusion_projection
+
+`create sketch entities ?linked`
+
+### fusion_derive
+
+`create source_document_id entities ?favorites ?name`
+
+### fusion_external_component
+
+`list` · `insert file_id ?offset` · `replace occurrence file_id ?replace_all` · `update occurrence`
+
+### fusion_rigid_group
+
+`list` · `create occurrences ?include_children ?name`
+
+### fusion_motion_link
+
+`list` · `create first second value_one value_two ?reverse ?name`
+
+### fusion_assembly_constraint
+
+`plan first second constraints`
+
+### fusion_edit_in_place
+
+`get occurrence`
+
+### fusion_bom
+
+`list ?include_assemblies ?materials`
+
+### fusion_fastener
+
+`insert file_id offsets`
 
 ### fusion_status
 
@@ -243,7 +352,7 @@ Additional options — negative participants
 
 ### fusion_occurrence
 
-`get occurrence` · `ground occurrence grounded` · `position occurrence offset`
+`get occurrence` · `ground occurrence grounded` · `position occurrence offset` · `ground_to_parent occurrence grounded`
 
 ### fusion_joint
 
@@ -268,6 +377,10 @@ Additional options — negative participants
 ### fusion_properties
 
 `get body`
+
+### fusion_mechanics
+
+`check items`
 
 ### fusion_dfm
 

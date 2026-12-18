@@ -7,11 +7,23 @@ from ..services.references import col, ref, require, result, xyz
 
 
 def occurrence_info(o):
+    external = o.isReferencedComponent
+    stale = None
+    if external:
+        try:
+            stale = o.documentReference.isOutOfDate
+        except (RuntimeError, AttributeError):
+            pass  # Unresolved references must not break a whole-design inspection.
     return {
         "path": o.fullPathName,
         "component": o.component.name,
         "token": o.entityToken,
         "grounded": o.isGrounded,
+        "ground_to_parent": getattr(o, "isGroundToParent", None),
+        "external": external,
+        "out_of_date": stale,
+        "part_number": o.component.partNumber,
+        "body_count": o.component.bRepBodies.count,
         "translation_mm": xyz(o.transform2.translation),
     }
 
@@ -32,6 +44,11 @@ def component(ctx, a, p):
             o = ctx.comp.occurrences.addExistingComponent(
                 ctx.occ(p["source"]).component, m
             )
+        if p.get("component"):
+            o = require(
+                o.createForAssemblyContext(ctx.occ(p["component"])),
+                "Inspect the newly created child occurrence in its parent context",
+            )
     return occurrence_info(o)
 
 
@@ -39,6 +56,9 @@ def occurrence(ctx, a, p):
     o = ctx.occ(p["occurrence"])
     if a == "ground":
         o.isGrounded = p["grounded"]
+    if a == "ground_to_parent":
+        require(hasattr(o, "isGroundToParent"), "Ground to Parent unavailable")
+        o.isGroundToParent = p["grounded"]
     if a == "position":
         m = o.transform2
         m.translation = ctx.point(p["offset"]).asVector()
