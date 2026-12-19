@@ -19,6 +19,10 @@ description: Use Autodesk Fusion (Fusion 360) for parametric parts, assemblies, 
 
 ## 设计架构与零件归属
 
+工程装配、物料核对、批量改参或运动验证先读[工程装配工作流](references/engineering-workflow.md)。用 `fusion_design_plan` 规划独立定义与采购边界。批任务先做严格预检，读回实际结果，按 `fusion_component_audit` 核对 BOM。只对选定的装配接口做运动和干涉检查。
+
+涉及试制、实机可行性、可制造性或交付验收时，按[工程装配工作流](references/engineering-workflow.md)中的「七项工程验收」记录证据。在 `fusion_design_plan.check` 或 `fusion_component_audit.inspect` 中传 `production=true`，分别报告物料匹配、几何健康和 `acceptance.status`。出现失效或证据不足时，列出具体接口、计算假设与复测条件，保留原件和已验证基线。
+
 新建或改型先读[架构选型](references/design-architecture.md)。先列独立制造、采购、替换、运动和 BOM 边界，再用 `fusion_design_intent.plan` 评估 Part、Hybrid 或分布式装配。已有文档先用 `fusion_design_audit.inspect` 只读检查。多实体项逐一分类，不自动拆件或转换文档。
 
 多件联动时按[参数骨架](references/skeleton-modeling.md)整理轴距、接口、间隙和运动包络。按[抗变更顺序](references/resilient-modeling.md)建模。Hybrid 先建并命名组件，在界面激活它，工具调用显式指定 component。根层只保留约定的公共几何。

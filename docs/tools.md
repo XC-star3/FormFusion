@@ -2,7 +2,7 @@
 
 [项目首页](../README.md) · [示例任务](#示例任务) · [接口索引](#接口索引) · [兼容性与实测](test-report.md)
 
-所有客户端通过 MCP tools/list 查询输入。工具名采用 fusion_ 前缀。standard 为 62 个工具，full 额外提供受限的 fusion_native 及更多字段说明。compact 保留状态、能力、知识、批任务、任务管理和 fusion_call。精简模式下调用 fusion_call 时增加 tool 字段，例如 "inspect"。
+所有客户端通过 MCP tools/list 查询输入。工具名采用 fusion_ 前缀。standard 为 75 个工具，full 额外提供受限的 fusion_native 及更多字段说明。compact 保留状态、能力、知识、批任务、任务管理和 fusion_call。精简模式下调用 fusion_call 时增加 tool 字段，例如 "inspect"。
 
 ## 单步调用
 
@@ -64,7 +64,37 @@ fusion_batch 的 params 直接使用示例 JSON 内容。action=check 离线校�
 
 units 指批任务中用户参数的默认单位，普通步骤坐标仍按 mm 处理。复合板件接受正长度数值、带单位长度或已存在的长度参数名。以 @步骤名.字段.序号 引用结果。步骤上限 100。background=true 返回 task_id，通过 fusion_task.get 查询。取消只阻止尚未执行的步骤。遇到 partial、unknown 时检查 done、step、document_id、实际时间线及几何。已有设计的批任务及关键修改会记录本地检查快照。快照不能复原设计。
 
+## 工程装配与自主验证
+
+完整步骤和边界见[工程装配工作流](../skills/fusion-design/references/engineering-workflow.md)。以下新增工具均为独立调用。离线 check 无需 Fusion。实时审查、修改和截图应携带当前 document_id，创建目录和复制文件按明确的云端 ID 定位。只有显式授权时才提交云端写入。
+
+```json
+{"name":"fusion_design_plan","arguments":{"action":"check","params":{"production":true,"parts":[{"id":"Joint","kind":"assembly","quantity":2},{"id":"Side","kind":"make","parent":"Joint","quantity":2,"part_number":"P01"},{"id":"Drive","kind":"buy","parent":"Joint","part_number":"M01"}]}}}
+```
+
+把同一计划交给 `fusion_component_audit.inspect` 检查实物数量和归属。这里预期四块侧板和两台驱动器。buy 和 fastener 按明确的采购料号停止展开。`joints` 的每项填写 name、first、second 和 kind，前两端为计划中的节点 ID。线上核对根层关节名称，仍要检查轴向和运动范围。`fusion_dependency_graph.check` 分析声明的参数关系，inspect 读取实际下游参数及可用的特征归属。
+
+```json
+{"name":"fusion_parameter_group","arguments":{"action":"create","document_id":"<当前文档>","params":{"values":{"FlangeOD":{"value":90,"favorite":true},"FlangeID":{"value":"FlangeOD / 3"},"FlangeT":{"value":12}}}}}
+```
+
+```json
+{"name":"fusion_round_stock","arguments":{"action":"create","document_id":"<当前文档>","params":{"name":"Drive flange","diameter":"FlangeOD","bore":"FlangeID","length":"FlangeT","pcd":64,"hole_diameter":4.5,"count":6}}}
+```
+
+`fusion_batch.check` 和 run 可选 `strict=true`，阻止未处理的架构提示。例外按步骤 ID 给出理由，如 `"exceptions":{"tool":"临时布尔工具体"}`。严格模式最终还要求草图全约束。`fusion_sketch_solver` 列出未约束图元，constrain 按明确选择加单项关系。`fusion_timeline_audit` 按零基索引分组，范围包含两端。`fusion_repair.parameter` 先比对原表达式，经确认后局部更改并复核，失败尝试恢复。未实现任意拓扑修复。
+
+```json
+{"name":"fusion_motion_sweep","arguments":{"action":"run","document_id":"<总装文档>","params":{"joint":"GripUpper","channel":"slide","values":[0,30,60],"watch":[{"joint":"GripLower","channel":"slide"}],"gap":["Finger:1+Pad:1","Finger:2+Pad:1"],"expected_gap_mm":[0,60,120],"occurrences":["Finger:1+Pad:1","Finger:2+Pad:1"]}}}
+```
+
+最多 40 个样本，默认遇到干涉停止并尝试恢复。`stop_on_collision=false` 允许继续采样，务必检查 collisions。未指定实例时不执行干涉计算。`fusion_visual_review.capture` 支持 views、focus、hide、fade、plane 和 offset_mm，按输入顺序返回 MCP 图片。`fusion_assembly_place.get` 返回的变换矩阵平移量按 Fusion 内部 cm，其余带单位字段按字段名读取。`fusion_joint.create` 的 point 可用 first_origin 指定第一实例原点。
+
+`gap` 传两个叶级实例的完整路径，按每个样本测量最小距离。可选 `expected_gap_mm` 必须与采样值一一对应。不符时保留实测值并返回 partial。最小距离为零不能区分接触与穿透。对免检外购件，`occurrences` 只列需要检查的叶件，避免选入含外购件的父装配。
+
 ## 意图骨架与装配验收
+
+Bridge 0.7.0 的 `component.list`、`inspect.summary` 和 `design_audit.inspect` 默认跳过逐实例的云端版本查询。传 `versions=true` 开启。`version_requested=false` 时 `out_of_date=null` 表示未查询，不能视为最新。更新或替换前单独核实来源和版本。
 
 先用 `fusion_design_intent.plan` 评估独立零件数和交付目标。`concept` 表示概念探索，`reuse`、`collaboration`、`bom`、`production` 会提高独立文件的优先级。零件数量仅作提示。`get` 和 `fusion_design_audit.inspect` 读取活动设计，均需 document_id。旧 Bridge 缺少实体计数时会逐实例读取。多实体、层级、陈旧引用、时间线和欠约束提示用于人工复核，工具不会重组模型。
 
@@ -174,13 +204,69 @@ units 指批任务中用户参数的默认单位，普通步骤坐标仍按 mm �
 
 下面每项以操作名开头，后跟 params 内的字段。问号表示可选。配置和后端以当前会话为准。
 
+### fusion_project_asset
+
+`new_folder folder_id name` · `copy folder_id file_id` · `close_clean file_id`
+
+### fusion_assembly_overview
+
+`get` 要求当前 `document_id`。一次读取实例数、根实体数、空间固定数、外部引用数、关节名、时间线项数、异常及欠约束草图。实例数包含嵌套实例。按采购边界统计用 `fusion_component_audit`。需要实体引用或局部明细时用 `fusion_inspect.summary` 并指定 `sections`。
+
+### fusion_assembly_place
+
+`insert file_id offset ?rotation_deg ?ground_to_parent` · `get occurrences ?mass` · `clearance first second`
+
+### fusion_timeline_audit
+
+`get` · `group start end name`
+
+### fusion_sketch_solver
+
+`get sketch ?component` · `constrain sketch kind entities ?component`
+
+### fusion_parameter_group
+
+`create values` · `favorites names favorite`
+
+### fusion_repair
+
+`parameter name expected_expression value`
+
+### fusion_visual_review
+
+`capture views ?hide ?fade ?focus ?plane ?offset_mm ?width ?height ?component`
+
+### fusion_round_stock
+
+`create name diameter length ?bore ?pcd ?hole_diameter ?count ?component`
+
+### fusion_design_plan
+
+`check parts ?joints ?parameters ?concept ?production ?acceptance`
+
+设置 `production=true` 或传 `acceptance` 时，按[七项工程验收](../skills/fusion-design/references/engineering-workflow.md#七项工程验收)汇总 26 个检查点。未提交的证据保持待验证。数值超出同单位的上下限时判为失败。离线审查只检查提交的记录，无法自行确认来源内容。
+
+### fusion_component_audit
+
+`inspect parts ?joints ?parameters ?concept ?production ?acceptance`
+
+`matched` 表示当前 BOM、所列根关节名称与模型健康核对结果。`acceptance.status` 单独给出工程评审结论。核对失败会令 CAD 类失败。核对通过后仍要检查其余各项和缺失证据。
+
+### fusion_dependency_graph
+
+`check parameters` · `inspect ?parameter`
+
+### fusion_motion_sweep
+
+`check values ?minimum ?maximum` · `run joint values ?channel ?occurrences ?watch ?stop_on_collision ?gap ?expected_gap_mm`
+
 ### fusion_design_intent
 
 `plan parts ?concept ?reuse ?collaboration ?bom ?production` · `get`
 
 ### fusion_design_audit
 
-`check job` · `inspect`
+`check job` · `inspect ?versions`
 
 ### fusion_robustness_test
 
@@ -272,7 +358,7 @@ units 指批任务中用户参数的默认单位，普通步骤坐标仍按 mm �
 
 ### fusion_inspect
 
-`summary ?sections` · `bodies` · `selection` · `timeline` · `licensing`
+`summary ?sections ?versions` · `bodies` · `selection` · `timeline` · `licensing`
 
 ### fusion_history
 
@@ -348,7 +434,7 @@ Additional options — negative participants
 
 ### fusion_component
 
-`list` · `create name ?offset` · `instance source ?offset` · `rename occurrence name`
+`list ?versions` · `create name ?offset` · `instance source ?offset` · `rename occurrence name`
 
 ### fusion_occurrence
 
@@ -412,7 +498,7 @@ Additional options — negative participants
 
 ### fusion_batch
 
-`run steps ?parameters ?units ?version ?name ?background ?intent ?review` · `check steps ?parameters ?units ?version ?name ?background ?intent ?review`
+`run steps ?parameters ?units ?version ?name ?background ?intent ?review ?strict ?exceptions` · `check steps ?parameters ?units ?version ?name ?background ?intent ?review ?strict ?exceptions`
 
 ### fusion_task
 

@@ -107,6 +107,36 @@ def test_bom_shared_definition_and_copied_file(sdk):
     )
 
 
+def test_bom_stops_at_declared_purchase_boundaries(sdk):
+    module = component("Module", 2)
+    module.bRepBodies.clear()
+    # No body, child, or material access is available on this purchased unit.
+    bearing = NS(name="Supplier Bearing", partNumber="BR-1", id="bearing")
+    plate = component("Mount")
+    roots = []
+    for i in (1, 2):
+        path = f"Module:{i}"
+        parent = occurrence(module, path)
+        parent.childOccurrences = Items(
+            [
+                occurrence(bearing, path + "+Bearing:1"),
+                occurrence(plate, path + "+Mount:1"),
+            ]
+        )
+        roots.append(parent)
+    result = sdk.bom(
+        NS(root=NS(occurrences=roots, bRepBodies=Items())),
+        "list",
+        dict(include_assemblies=True, purchase_boundaries=["BR-1"]),
+    )
+    rows = {r["part_number"]: r for r in result["items"]}
+    assert set(rows) == {"Module", "Mount", "BR-1"}
+    assert rows["BR-1"]["paths"] == ["Module:1+Bearing:1", "Module:2+Bearing:1"]
+    assert rows["BR-1"]["body_count"] is None
+    assert rows["Mount"]["body_count"] == 1
+    assert all(r["quantity"] == 2 for r in rows.values())
+
+
 def test_external_update_and_partial_placement(sdk):
     o = occurrence(component("Seat"), "Seat:1")
     file = NS(fileExtension="f3d", isComplete=True)
@@ -224,3 +254,214 @@ def test_nested_child_returns_parent_path(sdk):
     row = asm.component(ctx, "create", dict(name="Link", component="Frame:1"))
     assert row["path"] == "Frame:1+Link:1"
     child.createForAssemblyContext.assert_called_once_with(parent)
+
+
+def test_scoped_inspection_and_explicit_cloud_query(sdk):
+    inspection = importlib.import_module("_test_bridge.handlers.inspection")
+    ctx = NS(
+        app=NS(activeDocument=NS(name="Demo", creationId="id")), d=NS(designIntent=1)
+    )
+    # Other sections would require a root component, which is deliberately absent.
+    assert inspection.inspect(ctx, "summary", dict(sections=["design_intent"])) == dict(
+        document_id="bridge:id:Demo", design_intent=1
+    )
+    occ = occurrence(component("External"), "Arm:1")
+    ctx.root = NS(allOccurrences=[occ])
+    for ask in (False, True):
+        row = inspection.inspect(
+            ctx, "summary", dict(sections=["components"], versions=ask)
+        )["components"][0]
+        assert row["version_requested"] is ask
+        assert row["out_of_date"] is (True if ask else None)
+
+
+def test_overview_scans_timeline_once_and_keeps_failures(sdk):
+    inspection = importlib.import_module("_test_bridge.handlers.inspection")
+    # An overview needs neither cloud metadata nor entity tokens.
+    root = NS(
+        allOccurrences=[
+            NS(isGrounded=True, isReferencedComponent=False),
+            NS(isGrounded=False, isReferencedComponent=True),
+        ],
+        joints=[NS(name="J2")],
+        asBuiltJoints=[NS(name="J1")],
+        bRepBodies=Items(),
+    )
+    timeline = Items(
+        [NS(isGroup=False, healthState=2, name="Hole", errorOrWarningMessage="Lost")]
+    )
+    ctx = NS(
+        app=NS(activeDocument=NS(name="Test", creationId="id")),
+        root=root,
+        d=NS(
+            timeline=timeline,
+            allComponents=[
+                NS(name="Arm", sketches=[NS(name="Free", isFullyConstrained=False)])
+            ],
+        ),
+    )
+    inspection.totals.clear()
+    result = inspection.inspect(ctx, "summary", {"overview": True})
+    assert result["joint_names"] == ["J1", "J2"]
+    assert result["component_count"] == 2
+    assert result["grounded_count"] == result["external_count"] == 1
+    assert result["timeline_count"] == inspection.totals["timeline_rows_read"] == 1
+    assert result["validation"]["issues"][0]["name"] == "Hole"
+    assert not result["validation"]["healthy"]
+    assert not result["validation"]["fully_constrained"]
+
+
+async def test_snapshot_returns_each_parameter_and_timeline_row_once(sdk, monkeypatch):
+    from fusion_mcp.feedback import observe
+
+    inspection = importlib.import_module("_test_bridge.handlers.inspection")
+    user = NS(
+        name="Wall", expression="3 mm", unit="mm", value=0.3, dependentParameters=[]
+    )
+    model = NS(
+        name="d1", expression="Wall", unit="mm", value=0.3, dependentParameters=[]
+    )
+    model.createdBy = NS(name="Cut", objectType="fusion::ExtrudeFeature")
+    user.dependentParameters.append(model)
+    root = NS(
+        allOccurrences=[], bRepBodies=Items(), sketches=[], joints=[], asBuiltJoints=[]
+    )
+    ctx = NS(
+        app=NS(activeDocument=NS(name="Test", creationId="id")),
+        root=root,
+        comp=root,
+        d=NS(
+            userParameters=[user],
+            allParameters=[model, user],
+            allComponents=[root],
+            timeline=[
+                NS(
+                    isGroup=False,
+                    healthState=1,
+                    name="Cut",
+                    errorOrWarningMessage="Check",
+                )
+            ],
+        ),
+    )
+    calls = []
+    serializations = Mock(wraps=inspection.parameter_row)
+    monkeypatch.setattr(inspection, "parameter_row", serializations)
+
+    async def call(tool, action, params, doc):
+        calls.append(tool)
+        return inspection.inspect(ctx, action, params)
+
+    inspection.totals.clear()
+    result = await observe(NS(call=call), "bridge:id:Test")
+    assert calls == ["inspect"] and serializations.call_count == 2
+    assert result["parameters"][0]["dependents"] == ["d1"]
+    assert result["model_parameters"][0]["owner"]["name"] == "Cut"
+    assert result["validation"]["issues"] == result["timeline"]
+    assert inspection.totals["timeline_rows_read"] == 1
+    with pytest.raises(ValueError, match="target changed"):
+        await observe(NS(call=call), "bridge:other:Test")
+
+
+def test_occurrence_index_is_local_to_one_dispatch(sdk):
+    refs = importlib.import_module("_test_bridge.services.references")
+    a = NS(fullPathName="A:1", entityToken="a")
+    b = NS(fullPathName="B:1", entityToken="b")
+    root = NS(allOccurrences=iter([a, b]))
+    app = NS(activeProduct=NS(rootComponent=root))
+    ctx = refs.Context(app)
+    assert ctx.occ("A:1") is a and ctx.occ("b") is b
+    root.allOccurrences = [b]
+    with pytest.raises(ValueError, match="Expected one"):
+        refs.Context(app).occ("A:1")
+
+
+@pytest.mark.parametrize("health", [0, 1, 2, 5])
+def test_timeline_group_uses_children_instead_of_container(sdk, health):
+    inspection = importlib.import_module("_test_bridge.handlers.inspection")
+    inspection.f.TimelineGroup = NS(cast=lambda x: x)
+    child = NS(name="Cut", healthState=health, errorOrWarningMessage="check")
+    group = NS(
+        isGroup=True,
+        count=1,
+        item=lambda i: child,
+        healthState=5,
+        name="Base",
+        errorOrWarningMessage="",
+    )
+    report = inspection.history(NS(d=NS(timeline=[group])), "list", {})[0]
+    assert report["health"] == health
+    assert bool(report["issues"]) == bool(health)
+
+
+def test_repair_rejects_stale_expression_and_restores_bad_rebuild(sdk, monkeypatch):
+    eng = importlib.import_module("_test_bridge.handlers.engineering")
+    param = NS(expression="10 mm", unit="mm")
+    design = NS(
+        userParameters=NS(itemByName=lambda k: param),
+        computeAll=Mock(return_value=True),
+        unitsManager=NS(isValidExpression=lambda *a: True),
+    )
+    ctx = NS(d=design)
+    data = dict(name="Thick", expected_expression="12 mm", value=20)
+    with pytest.raises(ValueError, match="changed"):
+        eng.repair(ctx, "parameter", data)
+    design.computeAll.assert_not_called()
+    monkeypatch.setattr(
+        eng.inspection,
+        "validate",
+        lambda *a: dict(healthy=param.expression == "10 mm", fully_constrained=True),
+    )
+    data["expected_expression"] = "10 mm"
+    result = eng.repair(ctx, "parameter", data)
+    assert result["state"] == "partial" and result["restored"]
+    assert param.expression == "10 mm" and design.computeAll.call_count == 2
+
+
+def test_visual_failure_restores_hidden_occurrence_camera_and_section(sdk, monkeypatch):
+    eng = importlib.import_module("_test_bridge.handlers.engineering")
+    original = NS(isSmoothTransition=True)
+    viewport = NS(camera=original, refresh=Mock())
+    occ = NS(isLightBulbOn=True)
+    section = NS(isVisible=True, deleteMe=Mock(return_value=True))
+    analyses = NS(
+        sectionAnalyses=NS(createInput=Mock(), add=Mock(return_value=section))
+    )
+    ctx = NS(
+        app=NS(activeViewport=viewport),
+        d=NS(analyses=analyses),
+        occ=lambda _: occ,
+        resolve=lambda k: k,
+    )
+
+    def fail(*args):
+        assert not occ.isLightBulbOn
+        viewport.camera = NS()
+        raise ValueError("capture failed")
+
+    monkeypatch.setattr(eng.output, "view", fail)
+    result = eng.visual_review(
+        ctx, "capture", dict(views=["iso"], plane="XY", hide=["Arm"])
+    )
+    assert result["state"] == "partial" and result["error"] == "capture failed"
+    assert occ.isLightBulbOn and viewport.camera is original
+    section.deleteMe.assert_called_once()
+
+
+def test_close_clean_rejects_changes_and_wrong_file(sdk):
+    data = importlib.import_module("_test_bridge.handlers.data")
+    doc = NS(
+        isSaved=True,
+        isModified=True,
+        dataFile=NS(id="source", isComplete=True),
+        close=Mock(return_value=True),
+    )
+    app = NS(activeDocument=doc)
+    with pytest.raises(ValueError):
+        data.project_asset(app, "close_clean", {"file_id": "source"})
+    doc.isModified = False
+    with pytest.raises(ValueError):
+        data.project_asset(app, "close_clean", {"file_id": "other"})
+    doc.close.assert_not_called()
+    assert data.project_asset(app, "close_clean", {"file_id": "source"})["closed"]
+    doc.close.assert_called_once_with(False)

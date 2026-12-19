@@ -52,10 +52,12 @@ def result(obj, p):
     if p.get("name"):
         obj.name = p["name"]
     out = ref(obj)
-    if hasattr(obj, "bodies"):
-        out["bodies"] = [ref(b) for b in obj.bodies]
-    if hasattr(obj, "healthState"):
-        out.update(health=obj.healthState, message=obj.errorOrWarningMessage)
+    bodies = getattr(obj, "bodies", None)
+    if bodies is not None:
+        out["bodies"] = [ref(b) for b in bodies]
+    health = getattr(obj, "healthState", None)
+    if health is not None:
+        out.update(health=health, message=obj.errorOrWarningMessage)
     return out
 
 
@@ -68,6 +70,16 @@ def unique(xs):
 
 
 class Context:
+    ORIGINS = {
+        "X": "xConstructionAxis",
+        "Y": "yConstructionAxis",
+        "Z": "zConstructionAxis",
+        "XY": "xYConstructionPlane",
+        "XZ": "xZConstructionPlane",
+        "YZ": "yZConstructionPlane",
+        "origin": "originConstructionPoint",
+    }
+
     def __init__(self, app, component=None):
         self.app = app
         self.d = require(
@@ -79,15 +91,34 @@ class Context:
             self.comp = self.occ(component).component
 
     def occ(self, name):
+        # Context lives for a single dispatch. Reuse its index for multi-selection
+        # without retaining SDK objects across edits or document switches.
+        if not hasattr(self, "_occurrences"):
+            self._occurrences = {}
+            for occurrence in self.root.allOccurrences:
+                self._occurrences.setdefault(occurrence.fullPathName, []).append(
+                    occurrence
+                )
+        if name in self._occurrences:
+            return unique(self._occurrences[name])
         return unique(
             [
-                o
-                for o in self.root.allOccurrences
-                if name in (o.fullPathName, o.entityToken)
+                occurrence
+                for matches in self._occurrences.values()
+                for occurrence in matches
+                if occurrence.entityToken == name
             ]
         )
 
     def cm(self, x):
+        if type(x) in (int, float):
+            # Numeric lengths already arrive in mm. Fusion uses cm internally.
+            try:
+                value = float(x)
+            except OverflowError:
+                raise ValueError("Non-finite quantity") from None
+            require(math.isfinite(value), "Non-finite quantity")
+            return value / 10
         s = expr(x)
         u = self.d.unitsManager
         require(u.isValidExpression(s, "mm"), "Invalid length: " + s)
@@ -106,17 +137,8 @@ class Context:
             isinstance(key, str) and key, "Expected Bridge entityToken or unique name"
         )
         base = self.comp
-        origins = {
-            "X": base.xConstructionAxis,
-            "Y": base.yConstructionAxis,
-            "Z": base.zConstructionAxis,
-            "XY": base.xYConstructionPlane,
-            "XZ": base.xZConstructionPlane,
-            "YZ": base.yZConstructionPlane,
-            "origin": base.originConstructionPoint,
-        }
-        if key in origins:
-            return origins[key]
+        if key in self.ORIGINS:
+            return getattr(base, self.ORIGINS[key])
         if len(key) > 20:
             try:
                 found = self.d.findEntityByToken(key)
@@ -148,9 +170,9 @@ class Context:
 
     def select(self, p):
         body = self.resolve(p["body"])
-        items = {"edge": body.edges, "face": body.faces, "vertex": body.vertices}[
-            p["entity"]
-        ]
+        items = getattr(
+            body, {"edge": "edges", "face": "faces", "vertex": "vertices"}[p["entity"]]
+        )
         q = p.get("filter", {})
         require(
             set(q)

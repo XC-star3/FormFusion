@@ -18,16 +18,41 @@ class Runner:
         task_id=None,
         cancelled=lambda: False,
         progress=lambda *args: None,
+        plate_recipe=False,
     ):
         self.bridge, self.doc, self.limit = bridge, doc, limit
         self.task_id, self.cancelled, self.progress = task_id, cancelled, progress
+        self.plate_recipe = plate_recipe
 
     @classmethod
     async def create(cls, bridge, doc, limit, **kwargs):
         if limit > 1:
             status = await bridge.call("status", "get", {})
             limit = max(1, min(limit, status.get("segment_limit", 1)))
+            kwargs["plate_recipe"] = status.get("plate_recipe") == 1
         return cls(bridge, doc, limit, **kwargs)
+
+    async def run_plate(self, params, plan, label):
+        if self.cancelled():
+            raise BatchCancelled
+        self.progress("start", f"{label}.plate_recipe.run")
+        reply = await self.bridge.call(
+            "plate_recipe",
+            "run",
+            {"plate": params, "plan": plan, "task_id": self.task_id},
+            self.doc,
+        )
+        if not isinstance(reply, dict):
+            raise UnknownOutcome("Invalid plate recipe acknowledgement")
+        if reply.get("cancelled") is True:
+            raise BatchCancelled
+        body = reply.get("body")
+        if not isinstance(body, dict) or not body.get("token"):
+            raise UnknownOutcome(
+                "Missing plate recipe result. Inspect before retrying."
+            )
+        self.progress("done", f"{label}.plate_recipe.run")
+        return body
 
     async def run(self, rows, done=None):
         output = []

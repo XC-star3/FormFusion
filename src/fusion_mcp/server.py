@@ -9,6 +9,7 @@ from .catalog import (
     DATA_SPECS,
     DESIGN_FLAGS,
     DESIGN_TOOLS,
+    ENGINEERING_SPECS,
     GROUPS,
     OPS,
     OPTIONS,
@@ -17,11 +18,25 @@ from .catalog import (
 )
 from .dfm import Review
 from .engine import Engine, UnknownOutcome
+from .engineering import schema as engineering_schema
 from .knowledge import entries, read
 from .mechanics import Mechanics
 from .robustness import Trial
 
 EXTRA = {
+    "design_plan": "Plan a parts hierarchy and evaluate seven engineering review categories offline. production=true reports missing evidence.",
+    "dependency_graph": "Order declared parameters or trace live downstream parameter and feature owners.",
+    "component_audit": "Compare planned quantities, root joints and health to a live design. BOM match is separate from engineering acceptance.",
+    "project_asset": "Create a new folder or copy a Fusion file to an explicit folder. close_clean requires matching file_id and document_id and refuses modified files.",
+    "assembly_overview": "Read one compact assembly overview with counts, joints and validation.",
+    "assembly_place": "Place a linked Fusion file by XYZ rotations (deg) then translation (mm). Read transforms (translation in cm), origins, optional mass and bounds. Measure occurrence clearance.",
+    "timeline_audit": "Read first unhealthy feature and timeline groups. Group a healthy inclusive range by zero-based indices.",
+    "sketch_solver": "Report loose sketch entities and axis hints. Apply one reviewed geometric constraint to ordered tokens on that sketch.",
+    "parameter_group": "Create ordered user parameters with one explicit rebuild or mark favorites. Existing parameters are never replaced.",
+    "repair": "Guarded user parameter replacement. Require the exact current expression, verify health and constraints, attempt restore on failure.",
+    "visual_review": "Capture 1–4 views with optional focus, hidden occurrences, faded local bodies or temporary section. Restores the camera and temporary overrides.",
+    "round_stock": "Native driven shaft, tube or flange along local +Z. Empty component only. Optional PCD, through hole diameter and pattern count together.",
+    "motion_sweep": "Sample joint positions (deg or mm), watch linked joints, measure a gap between two leaf paths and check selected occurrences for interference. Verify restoration. Inspect unknown outcomes.",
     "design_intent": "Choose part, hybrid or assembly from independent part count and design goals. get reads the active design with document_id.",
     "design_audit": "Check a batch job offline or inspect owners, parameters, timeline and assembly structure using document_id.",
     "skeleton": "Plan a batch or create a NEW unsaved part with driven construction lines. Each span names a declared length parameter.",
@@ -146,6 +161,8 @@ def definitions(mode):
         for name in fields:
             if name in {
                 "negative",
+                "strict",
+                "versions",
                 "internal",
                 "right_handed",
                 "modeled",
@@ -236,6 +253,10 @@ def definitions(mode):
                 "items": {"type": "string", "enum": [*SECTIONS, *extra]},
             }
         if t == "batch":
+            hints["exceptions"] = {
+                "type": "object",
+                "additionalProperties": {"type": "string", "minLength": 1},
+            }
             hints["steps"]["items"] = {
                 "type": "object",
                 "properties": {
@@ -307,6 +328,11 @@ def definitions(mode):
                 schema["required"].append("params")
             else:
                 params["properties"]["review"] = review
+        if t in ENGINEERING_SPECS:
+            params["properties"], defs = engineering_schema(t, fields)
+            params["additionalProperties"] = False
+            if defs:
+                schema["$defs"] = defs
         if t == "plate":
             # Legacy clients may omit action to create a plate.
             schema["required"] = []
@@ -349,7 +375,7 @@ def definitions(mode):
 def create(cfg):
     app = Server(
         "fusion-design",
-        version="0.6.0",
+        version="0.7.0",
         instructions="FormFusion for Autodesk Fusion. Use fusion_status then fusion_capabilities. Existing-design writes need document_id. Units mm/deg. Check geometry after changes. Read fusion_knowledge SKILL.md for workflow.",
     )
     engine = Engine(cfg)
@@ -382,7 +408,7 @@ def create(cfg):
                     short = tool.name.removeprefix("fusion_")
                     if short in data["operations"]:
                         data["operations"][short]["schema"] = tool.inputSchema
-            if t == "compare":
+            if t in ("compare", "visual_review"):
                 images.extend(
                     mt.ImageContent(type="image", data=png, mimeType="image/png")
                     for png in data.pop("_images", [])
@@ -394,7 +420,18 @@ def create(cfg):
                     )
                 )
             failed = (
-                t in ("task", "batch", "robustness_test", "skeleton", "fastener")
+                t
+                in (
+                    "task",
+                    "batch",
+                    "robustness_test",
+                    "skeleton",
+                    "fastener",
+                    "motion_sweep",
+                    "visual_review",
+                    "parameter_group",
+                    "repair",
+                )
                 and isinstance(data, dict)
                 and data.get("state") in ("failed", "partial", "unknown", "cancelled")
             )

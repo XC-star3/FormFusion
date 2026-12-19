@@ -213,24 +213,32 @@ def bom(ctx, a, p):
     buckets = defaultdict(list)
     rows = []
     skipped = []
-    for o in ctx.root.allOccurrences:
+    # The internal audit sends declared purchase boundaries. Walk child proxies
+    # in assembly context and stop before accessing the purchased unit's tree.
+    boundaries = set(p.get("purchase_boundaries", []))
+    pending = list(ctx.root.occurrences if boundaries else ctx.root.allOccurrences)
+    pending.reverse()
+    while pending:
+        o = pending.pop()
         comp = o.component
-        if comp.occurrences.count and not p.get("include_assemblies"):
-            if comp.bRepBodies.count:
-                skipped.append(o.fullPathName)
-            continue
         bucket = buckets[comp.id]
         row = next((entry for obj, entry in bucket if obj == comp), None)
         if row is None:
+            name, number = comp.name, comp.partNumber
+            purchased = (number or name) in boundaries
             row = dict(
-                component=comp.name,
-                part_number=comp.partNumber,
+                component=name,
+                part_number=number,
                 quantity=0,
                 paths=[],
-                assembly=bool(comp.occurrences.count),
-                body_count=comp.bRepBodies.count,
+                assembly=not purchased and bool(comp.occurrences.count),
+                body_count=None if purchased else comp.bRepBodies.count,
             )
-            if p.get("materials"):
+            if (
+                p.get("materials")
+                and not purchased
+                and (not row["assembly"] or p.get("include_assemblies"))
+            ):
                 row["bodies"] = [
                     dict(
                         name=b.name,
@@ -239,8 +247,16 @@ def bom(ctx, a, p):
                     )
                     for b in comp.bRepBodies
                 ]
-            rows.append(row)
             bucket.append((comp, row))
+        if row["assembly"]:
+            if boundaries:
+                pending.extend(reversed(list(o.childOccurrences)))
+            if not p.get("include_assemblies"):
+                if row["body_count"]:
+                    skipped.append(o.fullPathName)
+                continue
+        if not row["quantity"]:
+            rows.append(row)
         row["quantity"] += 1
         row["paths"].append(o.fullPathName)
     return {

@@ -24,6 +24,45 @@ async def contract(r, w):
         await s.initialize()
         names = {t.name for t in (await s.list_tools()).tools}
         assert {"fusion_batch", "fusion_knowledge", "fusion_status"} <= names
+        plan = await s.call_tool(
+            "fusion_design_plan",
+            {
+                "action": "check",
+                "params": {"parts": [{"id": "Link", "kind": "make", "quantity": 2}]},
+            },
+        )
+        assert plan.structuredContent["result"]["bom"] == {"Link": 2}
+        evidence = await s.call_tool(
+            "fusion_design_plan",
+            {
+                "action": "check",
+                "params": {
+                    "parts": [{"id": "Link", "kind": "make"}],
+                    "production": True,
+                    "acceptance": [
+                        dict(
+                            check="drive_capacity",
+                            status="pass",
+                            measured=41.37,
+                            maximum=20,
+                            unit="Nm",
+                            source="static calculation",
+                            detail="horizontal reach",
+                        )
+                    ],
+                },
+            },
+        )
+        assert not evidence.isError
+        assert evidence.structuredContent["result"]["acceptance"]["failed"] == [
+            "performance"
+        ]
+        assert (
+            await s.call_tool(
+                "fusion_motion_sweep",
+                {"action": "check", "params": {"values": [0, 100], "maximum": 90}},
+            )
+        ).isError
         assert {
             "fusion_" + x
             for x in (
@@ -223,6 +262,15 @@ async def test_compact_mechanics(tmp_path):
         ClientSession(*streams) as client,
     ):
         await client.initialize()
+        response = await client.call_tool(
+            "fusion_call",
+            {
+                "tool": "dependency_graph",
+                "action": "check",
+                "params": {"parameters": {"pitch": "length / 2", "length": 100}},
+            },
+        )
+        assert response.structuredContent["result"]["order"] == ["length", "pitch"]
         args = {
             "tool": "mechanics",
             "action": "check",

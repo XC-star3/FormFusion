@@ -23,7 +23,12 @@ def view(ctx, a, p):
         camera = v.camera
         camera.isSmoothTransition = False
         if a == "focus":
-            b = ctx.resolve(p["target"]).boundingBox
+            b = (
+                ctx.occ(p["target"])
+                if ":" in p["target"]
+                and any(o.fullPathName == p["target"] for o in ctx.root.allOccurrences)
+                else ctx.resolve(p["target"])
+            ).boundingBox
             m = b.minPoint
             diagonal = m.vectorTo(b.maxPoint)
             diagonal.scaleBy(0.5)

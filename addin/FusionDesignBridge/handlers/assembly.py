@@ -6,10 +6,10 @@ import adsk.fusion as f
 from ..services.references import col, ref, require, result, xyz
 
 
-def occurrence_info(o):
+def occurrence_info(o, *, versions=True):
     external = o.isReferencedComponent
     stale = None
-    if external:
+    if external and versions:
         try:
             stale = o.documentReference.isOutOfDate
         except (RuntimeError, AttributeError):
@@ -21,6 +21,7 @@ def occurrence_info(o):
         "grounded": o.isGrounded,
         "ground_to_parent": getattr(o, "isGroundToParent", None),
         "external": external,
+        "version_requested": bool(external and versions),
         "out_of_date": stale,
         "part_number": o.component.partNumber,
         "body_count": o.component.bRepBodies.count,
@@ -30,7 +31,10 @@ def occurrence_info(o):
 
 def component(ctx, a, p):
     if a == "list":
-        return [occurrence_info(x) for x in ctx.root.allOccurrences]
+        return [
+            occurrence_info(x, versions=p.get("versions", False))
+            for x in ctx.root.allOccurrences
+        ]
     if a == "rename":
         o = ctx.occ(p["occurrence"])
         o.component.name = p["name"]
@@ -77,13 +81,17 @@ def joint(ctx, a, p):
         ]
     kind = p["kind"]
     if a == "create":
-        geometry = (
-            None
-            if kind == "rigid"
-            else f.JointGeometry.createByPoint(ctx.resolve(p.get("point", "origin")))
-        )
+        first = ctx.occ(p["first"])
+        geometry = None
+        if kind != "rigid":
+            pt = p.get("point", "origin")
+            geometry = f.JointGeometry.createByPoint(
+                first.component.originConstructionPoint.createForAssemblyContext(first)
+                if pt == "first_origin"
+                else ctx.resolve(pt)
+            )
         group = ctx.root.asBuiltJoints
-        j = group.createInput(ctx.occ(p["first"]), ctx.occ(p["second"]), geometry)
+        j = group.createInput(first, ctx.occ(p["second"]), geometry)
     else:
         j = ctx.resolve(p["joint"])
 
@@ -135,7 +143,18 @@ def interference(ctx, a, p):
     require(len(items) > 1, "Need two or more occurrences")
     i = ctx.d.createInterferenceInput(col(items))
     i.areCoincidentFacesIncluded = p.get("coincident", False)
+
+    def describe(x):
+        context = getattr(x, "assemblyContext", None)
+        return dict(ref(x), path=context.fullPathName if context else None)
+
     return [
-        {"first": ref(x.entityOne), "second": ref(x.entityTwo)}
+        {
+            "first": describe(x.entityOne),
+            "second": describe(x.entityTwo),
+            "volume_mm3": x.interferenceBody.volume * 1000
+            if x.interferenceBody
+            else None,
+        }
         for x in ctx.d.analyzeInterference(i)
     ]

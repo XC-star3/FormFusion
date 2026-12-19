@@ -13,6 +13,7 @@ FormFusion 通过两种传输共用同一套工具定义和执行逻辑。架构
 | [后端适配](../src/fusion_mcp/backends.py) | 在同一异步任务中维护官方会话，使用实时 JSON Schema 校验请求。仅映射已支持的操作，已提交的写入不会跨后端重放 |
 | [Fusion 加载项](../addin/FusionDesignBridge/dispatcher.py) | HTTP 线程只排队并触发自定义事件，Fusion 主线程负责验证文档、解析引用和执行操作。文档标识由创建 ID 和名称组成，存在歧义时拒绝写入 |
 | [数据面板](../addin/FusionDesignBridge/handlers/data.py) | 官方桌面 MCP 优先查项目与文件索引。Bridge 通过 `Application.data` 访问目录和版本，通过 `ImportManager` 导入新文档。保存前核对活动文档 |
+| [工程工作流](../src/fusion_mcp/engineering.py) 与 [Bridge 操作](../addin/FusionDesignBridge/handlers/engineering.py) | 核心层校验输入、计划和采样结果。Fusion 主线程生成特征、测量距离和恢复视图。运动采样不重放结果未知的写入 |
 
 ### 跨客户端与错误恢复
 
@@ -31,11 +32,12 @@ uv run pytest -q
 uv run ruff check src scripts addin tests
 ```
 
-实机脚本需要单独启动。根据要验证的内容选择脚本，注意后两项会新建设计。
+实机脚本需要单独启动。先确认各脚本的文档范围和写入行为。
 
 | 脚本 | 操作范围 |
 |---|---|
 | [desktop_data.py](../tests/fusion/desktop_data.py) | 只读。登录 Fusion，启用两个桌面后端并使用 `auto`。比较活动 Hub 的项目 ID，抽查目录、文件和版本，只输出计数和检查结果 |
+| [assembly_review.py](../tests/fusion/assembly_review.py) | 仅适用于已打开的 A5 v0.7.0 工程。传 `--document-id` 和当前 Bridge 文档 ID，默认只读核对关节、健康和指垫净距。追加 `--sweep` 会驱动并恢复夹爪，可能产生未保存标记。脚本不会保存或关闭文档 |
 | [live.py](../tests/fusion/live.py) | 在未保存的新设计上验证跨会话建模。设置 `FUSION_TEST_HTTP=1` 可使用另行启动的本机 HTTP 服务作为第二个客户端 |
 | [intent.py](../tests/fusion/intent.py) | 只读审查活动设计，在两个新建的未保存文档中验证双平面骨架及两组改参恢复。测试后切回原文档，保留测试标签页 |
 | [gallery.py](../tests/fusion/gallery.py) | 在混合设计中运行示例。检查时间线与特征作用对象，单件成功不能证明组合工作流通过 |
@@ -59,6 +61,39 @@ uv run ruff check src scripts addin tests
 配置 `segment_size` 取 1–8，默认 6，设 1 强制逐步。Bridge 在 60 ms 后不再开始下一条操作，单次 Fusion 调用不能被抢占。步骤需要前序结果时先完成和确认上一段。每个动作都重新验证文档。任务仅记录已收到的回执，断线后应读实际模型。默认本地目录下，插件在段内检查取消文件。自定义服务目录时取消最迟在下一段开始前生效。
 
 运行 `.\.venv\Scripts\python.exe tests\fusion\benchmark.py` 将创建 9 份未保存的安装板。可用 `FUSION_BENCH_REPEATS` 指定每组 1–20 个热样本。输出首次和热运行各指标的中位数与 P95，遇到首个失败停止，无自动重试。实测范围见[报告](test-report.md)。
+
+<a id="perf-benchmark"></a>
+
+### v0.6.0 与 v0.7.0 配对基准
+
+[perf_benchmark.py](../tests/fusion/perf_benchmark.py) 用同一解释器分别加载两个版本，核对服务版本与业务结果。用 Git 导出基线可避免切换工作树。概览基准额外使用 `tiktoken`，首次运行可能需要联网获取词表。用新的本地目录保存输出。
+
+```powershell
+$bench = Join-Path .local ([guid]::NewGuid().ToString('N'))
+$base = Join-Path $bench v06
+New-Item -ItemType Directory -Path $base -Force | Out-Null
+git archive --format=zip --output="$bench/v06.zip" 33816b8 src config skills/fusion-design pyproject.toml
+Expand-Archive -LiteralPath "$bench/v06.zip" -DestinationPath $base
+uv run --with tiktoken python tests/fusion/perf_benchmark.py --baseline $base --fixture --output "$bench/fixture.json"
+```
+
+`--fixture` 使用真实 MCP 和加载项处理函数，底层为 [120 实例 SDK 模拟装配](../tests/fusion/perf_fixture.py)。`--document-id` 只读测量当前实机文档。先激活测试装配，并将 `$doc` 设为 `fusion_status` 刚返回的 Bridge 文档标识。旧版全量读取对大型云端引用可能超时，可在回读的 STEP 文档复测并注明范围。计数区分 MCP 调用、内部请求、文本响应 token 和时间线访问行数。重复行数为总访问量减去单次完整遍历量。
+
+```powershell
+uv run --with tiktoken python tests/fusion/perf_benchmark.py --baseline $base --document-id $doc --output "$bench/overview.json"
+```
+
+对已激活的零件运行 `--snapshot` 会通过两个版本的服务各创建一个本地元数据快照，不改动 CAD。按完整快照中的唯一时间线及参数记录数，从实际收到的记录总数中扣除首次读取量。比较结果时忽略易变的实体 token。多件汇总先分别累加基线和候选版的重复行数，再计算降幅。新版 Bridge 的状态包含 `snapshot_summary=1`。
+
+```powershell
+uv run python tests/fusion/perf_benchmark.py --baseline $base --snapshot $doc --output "$bench/snapshot.json"
+```
+
+四孔板测试要求运行中的 Bridge 报告 `plate_recipe=1`。以下命令会新建并保留 8 个未保存文档。两版各预热一次，再交替执行三轮。比较 `batch.run` 往返耗时中位数，包括新建设计和批内验证。每次另测尺寸、体积、孔心、孔深和圆角，任一失败即停止。外部几何复核不计时。
+
+```powershell
+uv run python tests/fusion/perf_benchmark.py --baseline $base --plates --repeats 3 --output "$bench/plates.json"
+```
 
 ## 扩展和打包
 

@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 
 from filelock import FileLock, Timeout
 
-from . import api_docs, design, dfm, mechanics, robustness
+from . import api_docs, design, dfm, engineering, mechanics, robustness
 from .backends import (
     Bridge,
     Native,
@@ -23,7 +23,13 @@ from .feedback import feedback, observe, recipe_links, scoped
 from .knowledge import entries, read
 from .plate import build_plate, plan_plate, preflight, verify_plate
 from .project_ids import bridge_project
-from .workflows import compile_batch, literal_lengths, parameter_units, substitute
+from .workflows import (
+    compile_batch,
+    literal_lengths,
+    ordered_parameters,
+    parameter_units,
+    substitute,
+)
 
 
 def uid():
@@ -128,6 +134,10 @@ class Engine:
                     via.append("local-definitions")
                 if (
                     (t, a) in design.OFFLINE
+                    or (t, a) in engineering.OFFLINE
+                    or (
+                        t in engineering.LIVE and engineering.LIVE[t].issubset(handlers)
+                    )
                     or (
                         (t, a) in design.REQUIRES
                         and design.REQUIRES[t, a].issubset(handlers)
@@ -194,15 +204,14 @@ class Engine:
     async def route(self, t, a, p, doc):
         bridge_ok = self.cfg.backend != "native"
         if (t, a) == ("inspect", "summary") and "sections" in p and bridge_ok:
-            args = {k: v for k, v in p.items() if k != "sections"}
-            return "bridge", scoped(
-                await self.bridge.call(t, a, args, doc), p["sections"]
-            )
+            return "bridge", scoped(await self.bridge.call(t, a, p, doc), p["sections"])
         mapping = translate(t, a, p)
         needs_doc = writes(t, a) and not (
             t == "document"
             and a in ("new", "open", "activate")
             or (t, a) in (("files", "open"), ("import", "new"))
+            or t == "project_asset"
+            and a in ("new_folder", "copy")
             or t == "capture"
             and "view" not in p
         )
@@ -273,12 +282,33 @@ class Engine:
                 await self.bridge.call("parameters", "list", {}, doc)
             )
             return "bridge", dict(dfm.evaluate(p, values), document_id=doc)
+        if t in engineering.LIVE:
+            if not doc:
+                raise ValueError("Pass document_id for live engineering checks")
+            if t == "assembly_overview":
+                return "core", await engineering.assembly_overview(self.bridge, doc)
+            if t == "component_audit":
+                return "core", await engineering.audit(self.bridge, doc, p)
+            if t == "motion_sweep":
+                if "gap" in p:
+                    status = await self.bridge.call("status", "get", {})
+                    if "assembly_place" not in status.get("handlers", []):
+                        raise Unavailable(
+                            "Gap measurements require Bridge 0.7.0 or later"
+                        )
+                return "core", await engineering.sweep(self.bridge, doc, p)
+            rows = await self.bridge.call("parameters", "list", {"all": True}, doc)
+            return "core", engineering.dependencies(rows, p.get("parameter"))
         if t in ("design_audit", "design_intent"):
             if not doc:
                 raise ValueError("Pass document_id for a live design review")
             if t == "design_audit":
-                return "core", await design.inspect(self.bridge, doc)
-            data = await self.bridge.call("inspect", "summary", {}, doc)
+                return "core", await design.inspect(
+                    self.bridge, doc, versions=p.get("versions", False)
+                )
+            data = await self.bridge.call(
+                "inspect", "summary", {"sections": ["design_intent"]}, doc
+            )
             return "core", dict(
                 document_id=data["document_id"],
                 intent=design.INTENTS.get(data.get("design_intent"), "unknown"),
@@ -347,7 +377,10 @@ class Engine:
         review = r.params.get("review")
         report = dfm.evaluate(review, lengths) if review is not None else None
         architecture = design.review_steps(
-            steps, r.params.get("intent", "part" if not r.document_id else "existing")
+            steps,
+            r.params.get("intent", "part" if not r.document_id else "existing"),
+            strict=r.params.get("strict", False),
+            exceptions=r.params.get("exceptions"),
         )
         if r.action == "check":
             return {
@@ -360,9 +393,11 @@ class Engine:
             }
         if self.cfg.backend == "native":
             raise Unavailable("Batch requires FusionDesignBridge for stable references")
-        if not r.document_id and not architecture["compatible"]:
+        if (not r.document_id or r.params.get("strict")) and not architecture[
+            "compatible"
+        ]:
             raise ValueError(
-                "Batch conflicts with new design intent. Use hybrid for internal components or model standalone parts."
+                f"Batch conflicts with design intent or strict checks. Review batch.check: {architecture['blockers'][:3]}"
             )
         key = uid()
         record = {
@@ -440,7 +475,13 @@ class Engine:
                         "validate", "check", {}, doc
                     )
                     record["state"] = (
-                        "completed" if record["validation"]["healthy"] else "partial"
+                        "completed"
+                        if record["validation"]["healthy"]
+                        and (
+                            not r.params.get("strict")
+                            or record["validation"]["fully_constrained"]
+                        )
+                        else "partial"
                     )
                     if review is not None:
                         record["step"] = "review"
@@ -485,6 +526,16 @@ class Engine:
         a = r.action or next(iter(OPS[t]))
         p = r.params
         validate(t, a, p)
+        if t == "design_plan":
+            return "core", engineering.plan(p)
+        if (t, a) == ("dependency_graph", "check"):
+            return "core", design.graph(p["parameters"])
+        if (t, a) == ("motion_sweep", "check"):
+            return "core", engineering.check_limits(
+                p["values"], p.get("minimum"), p.get("maximum")
+            )
+        if (t, a) == ("parameter_group", "create"):
+            p = {"values": {k: p["values"][k] for k in ordered_parameters(p["values"])}}
         if (t, a) == ("design_intent", "plan"):
             return "core", design.intent_plan(p)
         if (t, a) == ("design_audit", "check"):
@@ -529,6 +580,7 @@ class Engine:
                 checkpoint = None
                 if (
                     (t == "parameters" and a in ("set", "update"))
+                    or t == "repair"
                     or (t == "external_component" and a in ("replace", "update"))
                     or t == "save"
                     or (t, a) == ("document", "save")

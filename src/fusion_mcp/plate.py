@@ -1,9 +1,25 @@
 """Compose verified Bridge primitives. Always hold the engine lease for this workflow."""
 
 import math
+from importlib.util import module_from_spec, spec_from_file_location
+from pathlib import Path
 
 from .dfm import parameters_mm
 from .workflows import mm
+
+try:
+    from .plate_recipe import plate_steps
+except ModuleNotFoundError as exc:
+    if exc.name != f"{__package__}.plate_recipe":
+        raise
+    # Editable installations run the original module from the local checkout.
+    recipe = (
+        Path(__file__).resolve().parents[2] / "addin/FusionDesignBridge/plate_recipe.py"
+    )
+    spec = spec_from_file_location(f"{__package__}.plate_recipe", recipe)
+    module = module_from_spec(spec)
+    spec.loader.exec_module(module)
+    plate_steps = module.plate_steps
 
 
 def plan_plate(p, bindings):
@@ -138,119 +154,39 @@ def verify_plate(plan, body, faces):
 async def build_plate(runner, p, prefix="plate"):
     seq = 0
 
-    def row(tool, action, **args):
+    def row(tool, action, args):
         nonlocal seq
         seq += 1
-        if "component" in p:
-            args["component"] = p["component"]
         return (f"{prefix}.{seq}.{tool}.{action}", tool, action, args)
 
-    async def call(tool, action, **args):
-        return (await runner.run([row(tool, action, **args)]))[0]
-
-    plan = plan_plate(p, parameters_mm(await call("parameters", "list")))
-    L, W, T = plan["size_mm"]
-    if plan["hole_centers_mm"]:
-        margin = plan["hole_centers_mm"][0][0]
-
-    async def sketch(name, plane):
-        created = await call("sketch", "create", plane=plane, name=name)
-        token = created["token"]
-        origin = (await call("sketch", "describe", sketch=token))["points"][0]["token"]
-        return token, origin
-
-    def dim(sketch, origin, pt, axis, value, text):
-        return row(
-            "dimensions",
-            "distance",
-            sketch=sketch,
-            entities=[origin, pt],
-            orientation=axis,
-            value=value,
-            text=text,
-        )
-
-    base, o = await sketch("Sketch_Base", "XY")
-    ls = (await call("sketch_geometry", "rectangle", sketch=base, start=o, end=[L, W]))[
-        "entities"
-    ]
-    for j, line in enumerate(ls):
-        try:
-            await call(
-                "constraints",
-                "horizontal" if j % 2 == 0 else "vertical",
-                sketch=base,
-                entities=[line["token"]],
-            )
-        except ValueError as exc:
-            if "OVER_CONSTRAINT" not in str(exc):
-                raise
-    await runner.run(
+    parameters = await runner.run(
         [
-            dim(base, o, ls[1]["endSketchPoint"], axis, p[k], [L + 2, W + 2])
-            for axis, k in (("x", "length"), ("y", "width"))
+            row(
+                "parameters",
+                "list",
+                {"component": p["component"]} if "component" in p else {},
+            )
         ]
     )
-    ext = await call(
-        "feature", "extrude", sketch=base, distance=p["thickness"], name="Extrude_Base"
-    )
-    body = ext["bodies"][0]["token"]
-    if "hole_diameter" in p:
-        plane = await call("construction", "plane", plane="XY", distance=p["thickness"])
-        hs, o = await sketch("Sketch_HolePositions", plane["token"])
-        coords = []
+    plan = plan_plate(p, parameters_mm(parameters[0]))
+    if runner.plate_recipe:
+        return await runner.run_plate(p, plan, prefix)
 
-        def expr(v):
-            return f"{v} mm" if isinstance(v, (int, float)) else v
-
-        for rx, ry in ((0, 0), (1, 0), (1, 1), (0, 1)):
-            x, y = L - margin if rx else margin, W - margin if ry else margin
-            coords.append((x, y, rx, ry))
-        points = await runner.run(
-            [
-                row(
-                    "sketch_geometry",
-                    "point",
-                    sketch=hs,
-                    point=[x + idx * 0.21, y + idx * 0.37],
+    steps = plate_steps(p, plan)
+    advance, value = steps.send, None
+    try:
+        while True:
+            request = advance(value)
+            grouped = isinstance(request, list)
+            try:
+                replies = await runner.run(
+                    [row(*r) for r in request] if grouped else [row(*request)]
                 )
-                for idx, (x, y, _, _) in enumerate(coords, 1)
-            ]
-        )
-        pts = [point["entities"][0]["token"] for point in points]
-        dimensions = []
-        for pt, (x, y, rx, ry) in zip(pts, coords, strict=True):
-            for axis, k, far in (("x", "length", rx), ("y", "width", ry)):
-                value = expr(p["hole_margin"])
-                if far:
-                    value = f"({expr(p[k])}) - ({value})"
-                dimensions.append(dim(hs, o, pt, axis, value, [x + 2, y + 2]))
-        await runner.run(dimensions)
-        # Fusion HoleFeature's positive direction cuts into the part from this datum.
-        await call(
-            "hole",
-            "through",
-            points=pts,
-            diameter=p["hole_diameter"],
-            participants=[body],
-            name="Hole_Mounting",
-        )
-    if "corner_radius" in p:
-        edges = await call("geometry", "edges", body=body)
-        selection = [
-            e["token"]
-            for e in edges
-            if e["geometry"] == "Line3D"
-            and abs(e["length_mm"] - T) < 1e-5
-            and abs(e["point_mm"][2] - T / 2) < 1e-5
-        ]
-        if len(selection) != 4:
-            raise ValueError("Expected four straight outer vertical edges")
-        await call(
-            "modify",
-            "fillet",
-            entities=selection,
-            radius=p["corner_radius"],
-            name="Fillet_Corners",
-        )
-    return await call("properties", "get", body=body)
+            except ValueError as exc:
+                advance, value = steps.throw, exc
+            else:
+                advance, value = steps.send, replies if grouped else replies[0]
+    except StopIteration as done:
+        return done.value
+    finally:
+        steps.close()

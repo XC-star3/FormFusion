@@ -11,21 +11,26 @@ ALLOWED = frozenset(
 )
 
 
+def cancel_marker(task, home=None):
+    if task is None:
+        return None
+    if not isinstance(task, str) or not re.fullmatch("[0-9a-f]{32}", task):
+        raise ValueError("Invalid task id")
+    return (home or Path.home() / ".fusion-design") / "cancel" / f"{task}.json"
+
+
 def run(params, document_id, execute, home=None, clock=time.monotonic):
     rows = params["rows"]
-    task = params.get("task_id")
     if not document_id or not isinstance(rows, list) or not 1 <= len(rows) <= 8:
         raise ValueError("Expected document_id and 1–8 operations")
-    if task and not re.fullmatch("[0-9a-f]{32}", task):
-        raise ValueError("Invalid task id")
+    marker = cancel_marker(params.get("task_id"), home)
     for t, a, p in rows:
         if t not in ALLOWED or a == "delete" or not isinstance(p, dict):
             raise ValueError("Unsafe segment operation")
-    marker = (home or Path.home() / ".fusion-design") / "cancel" / f"{task}.json"
     start = clock()
     out = []
     for t, a, p in rows:
-        if task and marker.is_file():
+        if marker is not None and marker.is_file():
             return {"items": out, "cancelled": True}
         if out and clock() - start >= 0.060:
             break

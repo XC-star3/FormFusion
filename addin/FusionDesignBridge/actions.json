@@ -241,5 +241,36 @@
   ],
   "fastener": [
     "insert"
+  ],
+  "project_asset": [
+    "new_folder",
+    "copy",
+    "close_clean"
+  ],
+  "assembly_place": [
+    "insert",
+    "get",
+    "clearance"
+  ],
+  "timeline_audit": [
+    "get",
+    "group"
+  ],
+  "sketch_solver": [
+    "get",
+    "constrain"
+  ],
+  "parameter_group": [
+    "create",
+    "favorites"
+  ],
+  "repair": [
+    "parameter"
+  ],
+  "visual_review": [
+    "capture"
+  ],
+  "round_stock": [
+    "create"
   ]
 }

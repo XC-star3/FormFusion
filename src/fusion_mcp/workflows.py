@@ -2,7 +2,7 @@ import math
 import re
 from graphlib import CycleError, TopologicalSorter
 
-from .catalog import DATA_SPECS, DESIGN_TOOLS, OPS, validate
+from .catalog import DATA_SPECS, DESIGN_TOOLS, ENGINEERING_SPECS, OPS, validate
 
 
 def parameter_units(tool, action, params):
@@ -119,6 +119,7 @@ def compile_batch(p):
             t not in OPS
             or t in DATA_SPECS
             or t in DESIGN_TOOLS
+            or t in ENGINEERING_SPECS
             or t
             in (
                 "document",

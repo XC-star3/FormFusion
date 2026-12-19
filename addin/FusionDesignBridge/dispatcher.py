@@ -5,13 +5,22 @@ import adsk.core
 
 from . import segments
 from .handlers import assembly as asm
-from .handlers import data, design, output
+from .handlers import data, design, engineering, output
 from .handlers import features as ft
 from .handlers import inspection as i
+from .handlers import plate as plate_handler
 from .handlers import sketch as sk
 from .services.references import Context, require
 
 HANDLERS = {
+    "assembly_place": engineering.assembly_place,
+    "project_asset": data.project_asset,
+    "timeline_audit": engineering.timeline_audit,
+    "sketch_solver": engineering.sketch_solver,
+    "parameter_group": engineering.parameter_group,
+    "repair": engineering.repair,
+    "visual_review": engineering.visual_review,
+    "round_stock": engineering.round_stock,
     "projection": design.projection,
     "derive": design.derive,
     "external_component": design.external_component,
@@ -82,20 +91,27 @@ def execute(tool, action, params, document_id=None):
         return {
             "version": app.version,
             "segment_limit": 8,
+            "plate_recipe": 1,
+            "assembly_overview": 1,
+            "snapshot_summary": 1,
             "parameter_owners": True,
             "ground_to_parent": True,
             "document_id": current,
             "handlers": sorted(HANDLERS),
-            "bridge_version": "0.6.0",
+            "bridge_version": "0.7.0",
         }
     if (tool, action) == ("segment", "run"):
         return segments.run(params, document_id, execute)
+    if (tool, action) == ("plate_recipe", "run"):
+        return plate_handler.run(params, document_id, execute)
     require(
         tool in HANDLERS and action in ACTIONS[tool], "Unsupported Bridge operation"
     )
     require(isinstance(params, dict), "Expected named parameters")
     if tool == "document" and action in ("list", "new", "open", "activate"):
         return i.document(app, action, params)
+    if tool == "project_asset" and action in ("new_folder", "copy"):
+        return data.project_asset(app, action, params)
     if tool in ("hubs", "projects", "folders", "files", "versions", "import"):
         return HANDLERS[tool](app, action, params)
     require(current, "No active document")
@@ -107,6 +123,8 @@ def execute(tool, action, params, document_id=None):
             sum(i.doc_id(d) == current for d in app.documents) == 1,
             "Ambiguous document identity",
         )
+    if tool == "project_asset":
+        return data.project_asset(app, action, params)
     if tool == "save":
         return data.save(app, action, params)
     if tool == "document":

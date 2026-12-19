@@ -6,21 +6,23 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field
 
 GROUPS = {
-    "data": set("hubs projects folders files versions import save document".split()),
+    "data": set(
+        "hubs projects folders files versions import save document project_asset".split()
+    ),
     "sketch": set(
-        "parameters sketch sketch_geometry constraints dimensions construction skeleton projection derive".split()
+        "parameters sketch sketch_geometry constraints dimensions construction skeleton projection derive parameter_group sketch_solver".split()
     ),
     "solid": set(
-        "plate feature modify hole thread boolean pattern transform split".split()
+        "plate feature modify hole thread boolean pattern transform split round_stock".split()
     ),
     "assembly": set(
-        "component occurrence joint motion interference external_component rigid_group motion_link assembly_constraint edit_in_place fastener bom".split()
+        "assembly_overview component occurrence joint motion interference external_component rigid_group motion_link assembly_constraint edit_in_place fastener bom assembly_place motion_sweep".split()
     ),
     "review": set(
-        "mechanics design_audit robustness_test dfm inspect history geometry measure properties analyze validate view capture snapshot compare appearance export".split()
+        "mechanics design_audit robustness_test component_audit dependency_graph timeline_audit visual_review repair dfm inspect history geometry measure properties analyze validate view capture snapshot compare appearance export".split()
     ),
     "system": set(
-        "status capabilities api_search knowledge batch task native design_intent".split()
+        "status capabilities api_search knowledge batch task native design_intent design_plan".split()
     ),
 }
 SECTIONS = (
@@ -43,9 +45,25 @@ DATA_SPECS = {
     "save": "save ?comment|save_as name ?folder_id ?project_id ?hub_id ?comment",
 }
 
+ENGINEERING_SPECS = {
+    "project_asset": "new_folder folder_id name|copy folder_id file_id|close_clean file_id",
+    "assembly_overview": "get",
+    "assembly_place": "insert file_id offset ?rotation_deg ?ground_to_parent|get occurrences ?mass|clearance first second",
+    "timeline_audit": "get|group start end name",
+    "sketch_solver": "get sketch ?component|constrain sketch kind entities ?component",
+    "parameter_group": "create values|favorites names favorite",
+    "repair": "parameter name expected_expression value",
+    "visual_review": "capture views ?hide ?fade ?focus ?plane ?offset_mm ?width ?height ?component",
+    "round_stock": "create name diameter length ?bore ?pcd ?hole_diameter ?count ?component",
+    "design_plan": "check parts ?joints ?parameters ?concept ?production ?acceptance",
+    "component_audit": "inspect parts ?joints ?parameters ?concept ?production ?acceptance",
+    "dependency_graph": "check parameters|inspect ?parameter",
+    "motion_sweep": "check values ?minimum ?maximum|run joint values ?channel ?occurrences ?watch ?stop_on_collision ?gap ?expected_gap_mm",
+}
+
 DESIGN_SPECS = {
     "design_intent": "plan parts ?concept ?reuse ?collaboration ?bom ?production|get",
-    "design_audit": "check job|inspect",
+    "design_audit": "check job|inspect ?versions",
     "robustness_test": "check job cases|run job cases",
     "skeleton": "plan parameters spans|create parameters spans",
     "projection": "create sketch entities ?linked",
@@ -61,12 +79,13 @@ DESIGN_SPECS = {
 DESIGN_TOOLS = set(DESIGN_SPECS)
 SPECS = {
     **DESIGN_SPECS,
+    **ENGINEERING_SPECS,
     "status": "get",
     "capabilities": "list ?tool ?detail ?group",
     "knowledge": "list|read topic",
     "document": "list|new ?intent|activate target|open file_id|save ?name ?folder_id ?comment",
     **DATA_SPECS,
-    "inspect": "summary ?sections|bodies|selection|timeline|licensing",
+    "inspect": "summary ?sections ?versions|bodies|selection|timeline|licensing",
     "history": "list|undo|redo",
     "api_search": "search searchPattern ?apiCategory ?filter",
     "parameters": "list ?all|get name|set name value ?unit ?comment|create name value ?unit ?comment|update name value ?unit ?comment",
@@ -89,7 +108,7 @@ SPECS = {
     "pattern": "mirror entities plane|circular entities axis count ?angle|rectangular entities axis count spacing ?second_axis ?second_count ?second_spacing",
     "transform": "copy body ?destination|scale body factor ?center|move body offset|rotate body axis angle",
     "split": "body target tool|face target tool",
-    "component": "list|create name ?offset|instance source ?offset|rename occurrence name",
+    "component": "list ?versions|create name ?offset|instance source ?offset|rename occurrence name",
     "occurrence": "get occurrence|ground occurrence grounded|position occurrence offset|ground_to_parent occurrence grounded",
     "joint": "list|create first second kind ?point ?axis ?secondary|update joint kind ?axis ?secondary",
     "motion": "get joint ?channel|limits joint min max ?channel|set joint value ?channel",
@@ -105,7 +124,7 @@ SPECS = {
     "view": "iso|front|top|left|right|back|bottom|fit|focus target|highlight entities",
     "capture": "get ?width ?height ?view",
     "export": "step path ?target|stl path ?target|3mf path ?target|f3d path ?target|dxf path sketch",
-    "batch": "run steps ?parameters ?units ?version ?name ?background ?intent ?review|check steps ?parameters ?units ?version ?name ?background ?intent ?review",
+    "batch": "run steps ?parameters ?units ?version ?name ?background ?intent ?review ?strict ?exceptions|check steps ?parameters ?units ?version ?name ?background ?intent ?review ?strict ?exceptions",
     "task": "get task_id|cancel task_id|list",
     "snapshot": "take ?view ?width ?height ?measure|get snapshot_id ?sections",
     "compare": "diff before ?after|delta before ?after ?images ?sections",
@@ -123,6 +142,9 @@ OPS = {
     for k, line in SPECS.items()
 }
 READ = {
+    "design_plan",
+    "component_audit",
+    "dependency_graph",
     "design_intent",
     "design_audit",
     "assembly_constraint",
@@ -161,6 +183,7 @@ def writes(t, a):
             "schema",
             "check",
             "plan",
+            "clearance",
             "search",
         }
         or t == "capture"
@@ -286,30 +309,35 @@ def validate(t, a, p):
     if missing:
         raise ValueError("Missing: " + ", ".join(missing))
     allowed = {k.lstrip("?") for k in fields} | set(OPTIONS.get(t, "").split())
-    if t not in DATA_SPECS and t not in {
-        "native",
-        "batch",
-        "task",
-        "knowledge",
-        "capabilities",
-        "status",
-        "document",
-        "snapshot",
-        "compare",
-        "mechanics",
-        "dfm",
-        "design_intent",
-        "design_audit",
-        "robustness_test",
-        "skeleton",
-        "external_component",
-        "assembly_constraint",
-        "edit_in_place",
-        "rigid_group",
-        "motion_link",
-        "bom",
-        "fastener",
-    }:
+    if (
+        t not in ENGINEERING_SPECS
+        and t not in DATA_SPECS
+        and t
+        not in {
+            "native",
+            "batch",
+            "task",
+            "knowledge",
+            "capabilities",
+            "status",
+            "document",
+            "snapshot",
+            "compare",
+            "mechanics",
+            "dfm",
+            "design_intent",
+            "design_audit",
+            "robustness_test",
+            "skeleton",
+            "external_component",
+            "assembly_constraint",
+            "edit_in_place",
+            "rigid_group",
+            "motion_link",
+            "bom",
+            "fastener",
+        }
+    ):
         allowed.add("component")
     if t in {
         "feature",
@@ -326,6 +354,10 @@ def validate(t, a, p):
         allowed.add("name")
     if set(p) - allowed:
         raise ValueError(f"Unknown fields {sorted(set(p) - allowed)}")
+    if t in ENGINEERING_SPECS:
+        from .engineering import check_input
+
+        check_input(t, a, p)
     if t in DESIGN_TOOLS:
         validate_design(t, a, p)
     if t in DATA_SPECS or t == "document" and a in ("open", "save"):
@@ -349,6 +381,7 @@ def validate(t, a, p):
     for k, v in p.items():
         if k in {
             "grounded",
+            "versions",
             "negative",
             "all",
             "detail",
@@ -393,6 +426,18 @@ def validate(t, a, p):
             raise ValueError("Invalid unit")
     if t == "batch" and "review" in p and not isinstance(p["review"], dict):
         raise ValueError("review must be an object")
+    if t == "batch" and "strict" in p and type(p["strict"]) is not bool:
+        raise ValueError("strict must be boolean")
+    if t == "batch" and "exceptions" in p:
+        if (
+            not p.get("strict")
+            or not isinstance(p["exceptions"], dict)
+            or not all(
+                isinstance(reason, str) and reason.strip()
+                for reason in p["exceptions"].values()
+            )
+        ):
+            raise ValueError("Supply a reason for each reviewed step under strict mode")
     if t == "plate" and ("hole_diameter" in p) != ("hole_margin" in p):
         raise ValueError("Specify both hole_diameter and hole_margin")
     if (

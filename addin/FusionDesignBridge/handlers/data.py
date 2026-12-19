@@ -83,6 +83,40 @@ def folder_info(f):
     return {"folder_id": f.id, "name": f.name, "is_root": f.isRoot}
 
 
+def project_asset(app, action, p):
+    if action == "close_clean":
+        doc = app.activeDocument
+        found(
+            doc.isSaved
+            and not doc.isModified
+            and doc.dataFile.id == p["file_id"]
+            and doc.dataFile.isComplete,
+            "Unchanged saved document",
+        )
+        return {"closed": found(doc.close(False), "Close")}
+    target = folder(app.data, {"folder_id": p["folder_id"]})
+    if action == "new_folder":
+        name = p["name"]
+        if (
+            not name.strip()
+            or name != name.strip()
+            or any(c in name for c in '/\\:*?"<>|')
+            or name in (".", "..")
+        ):
+            raise ValueError("Use a simple folder name")
+        if any(x.name.casefold() == name.casefold() for x in target.dataFolders):
+            raise ValueError("Folder exists")
+        return folder_info(found(target.dataFolders.add(name), "Created folder"))
+    source = file_by_id(app.data, p["file_id"])
+    found(
+        source.isComplete and source.fileExtension.lower() == "f3d",
+        "Complete Fusion design",
+    )
+    if any(x.name.casefold() == source.name.casefold() for x in target.dataFiles):
+        raise ValueError("Destination file exists")
+    return file_info(found(source.copy(target), "Copied design"))
+
+
 def folders(app, action, p):
     f = folder(app.data, p)
     info = dict(

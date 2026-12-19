@@ -12,6 +12,18 @@ FormFusion 是以 **Autodesk Fusion 为主设计环境**的 MCP + Skill 系统�
 
 ## 五轴机械臂演示
 
+### v0.7.0 R2 · 长管臂与平行连杆夹爪
+
+![Fusion 重新导入 STEP 后的五轴机械臂，黑色空心圆管连接肩、肘和腕，夹爪张开 80 mm](docs/images/a5-distributed.png)
+
+两段空心圆管分别连接肩、肘、腕，轴距各 550 mm。伸直闭爪时，肩轴到指端实测 **1320 mm**。8 种子装配组成 12 个顶层实例，按采购和制造边界计 26 种物料、73 件。总装根层没有实体。
+
+夹爪复用四组连杆和两组夹指。驱动 `Grip` 转动 30° 时，两块指垫平行，净距实测 **80 mm**。转到 48.6° 时实测 120.018 mm。查看[夹爪特写](docs/images/a5-gripper.png)、[运动和改参验收](docs/test-report.md#a5-review)及[五项性能指标](docs/test-report.md#perf-070)。
+
+**试制状态**　R2 尚未通过[七项工程评审](docs/test-report.md#a5-engineering)。水平满伸时的空载肩部静力矩估算为 41.37 N·m，超过现有电机的额定堵转扭矩。管端固定和夹爪实体传动也需要改型。
+
+### 早期概念装配
+
 > 参考 PDF 里的轴位和尺寸，用 Fusion Hub 里已有的因克斯电机搭一台五轴机械臂。不同关节可以复用同款电机，夹爪两指要能同步开合。
 
 | 工作姿态 · 五轴装配 | 折叠姿态 · 两段臂管错开收拢 |
@@ -23,7 +35,7 @@ FormFusion 是以 **Autodesk Fusion 为主设计环境**的 MCP + Skill 系统�
 本次演示用 FormFusion 新建设计、导出并重新导入文件，配合 Fusion 原生 API 插入电机、建模和设置运动联动。在 Fusion 中驱动夹爪主关节 `GL1`，两指保持平行，净开口为 **0–120 mm**。伸直闭爪时，从肩轴到指端实测 **1320 mm**（550 + 550 + 220 mm）。
 
 - **重新导入**　F3D 保留了五轴限位和夹爪联动。STEP 保留了导出时的装配姿态，共 342 个实体。
-- **验证边界**　伸直、折叠和夹爪全开三种姿态下，新增结构均未检出干涉。原电机模型内部仍有重叠。水平满伸时，仅 2.5 kg 负载就需约 32.4 N·m 的肩部静力矩，超过 A6416 的额定堵转扭矩 20 N·m。这版概念装配用于运动演示。
+- **验证边界**　伸直、折叠和夹爪全开三种姿态下，新增结构均未检出干涉。水平满伸时，仅 2.5 kg 负载就需约 32.4 N·m 的肩部静力矩，超过 A6416 的额定堵转扭矩 20 N·m。这版概念装配用于运动演示。
 
 ## 先选对数据入口
 
@@ -45,7 +57,7 @@ FormFusion 是以 **Autodesk Fusion 为主设计环境**的 MCP + Skill 系统�
 ```
 
 1. **启用桌面连接。** 启动并登录 Fusion，在「首选项 → 常规 → API」启用 Fusion MCP Server。在「实用程序 → 脚本和加载项」确认 `FusionDesignBridge` 正在运行。若安装时 Fusion 已打开，停止后重新运行该加载项。
-2. **检查连接。** 运行 `.\scripts\doctor.ps1`。同时看到 `native connected` 和 `bridge connected` 时可使用两个后端。v0.6.0 的 Bridge 注册 46 个处理模块，官方工具数由当前版本和许可决定。
+2. **检查连接。** 运行 `.\scripts\doctor.ps1`。同时看到 `native connected` 和 `bridge connected` 时可使用两个后端。v0.7.0 的 Bridge 注册 54 个处理模块，官方工具数由当前版本和许可决定。
 3. **选择客户端。** 只配置实际使用的客户端，或手动导入模板。重载客户端的 MCP 连接后，先调用 `fusion_status`，再调用 `fusion_capabilities`。
 4. **第一次试用建议只读。** “列出 Fusion 当前 Hub 的项目，显示前 10 个。不要打开或修改任何设计。” 再让 AI 按项目列出根目录文件和子文件夹。
 
@@ -126,7 +138,7 @@ flowchart TB
 | PrusaSlicer 切片 | 导出 3MF 或 STL，记录外形尺寸 | 核对尺寸、摆放方向和切片预览 |
 | AutoCAD 制图、Mastercam 工艺准备 | 按用途导出草图 DXF 或实体 STEP | 分别完成制图或工艺验证，检查轮廓、基准和版本 |
 
-**当前能力**　v0.6.0 提供 Fusion 侧文件导入、导出和[协作指引](skills/fusion-design/references/interoperability.md)。外部步骤由相应软件、已接入的工具或人工完成。导出成功只证明文件已生成，接收端的执行结果需单独验证。具体计划见[协作路线](docs/roadmap.md#跨软件协作)。
+**当前能力**　v0.7.0 提供 Fusion 侧文件导入、导出和[协作指引](skills/fusion-design/references/interoperability.md)。外部步骤由相应软件、已接入的工具或人工完成。导出成功只证明文件已生成，接收端的执行结果需单独验证。具体计划见[协作路线](docs/roadmap.md#跨软件协作)。
 
 ## 桌面数据工具
 
@@ -181,7 +193,9 @@ flowchart TB
 
 ## 建模能力与工作流
 
-**v0.6.0 意图驱动设计**　按独立零件、复用和物料清单选择设计类型。生成参数骨架，审查组件归属与多实体项，管理外部组件、刚性组和运动关联。用隔离配方改参、实测并恢复。[操作示例和限制](docs/tools.md#意图骨架与装配验收)
+**v0.7.0 工程装配与验证**　先按[装配计划](docs/tools.md#工程装配与自主验证)核对制造和采购边界。按需启用严格预检，生成参数化轴套与法兰，分层关联零件，复核 BOM、关节运动和多视图剖面。参数修复会先核对原表达式。
+
+**意图驱动设计**　按独立零件、复用和物料清单选择设计类型。生成参数骨架，审查组件归属与多实体项，管理外部组件、刚性组和运动关联。用隔离配方改参、实测并恢复。[操作示例和限制](docs/tools.md#意图骨架与装配验收)
 
 **工艺评审**　`fusion_batch.check` 检查依赖、循环引用和四孔板的圆角破边风险。`fusion_dfm.check` 可离线评审 CNC 孔与型腔、FDM 壁厚与试片、孔轴间隙。改参后用 `fusion_dfm.inspect` 读回用户参数，再用 `fusion_plate.verify` 对照板件几何。[输入示例与范围](docs/tools.md#工程预检与改参复核)
 
@@ -209,7 +223,7 @@ Bridge 复用本机连接，按依赖分段执行批任务。用 `fusion_task.ge
 
 **评审机构方案**　按[结构设计](skills/fusion-design/references/structural-design.md)梳理工况和传力路径，比较[传动方案](skills/fusion-design/references/transmission.md)，再核对[轻量化](skills/fusion-design/references/lightweighting.md)对刚度和关节重力矩的影响。用 [`fusion_mechanics.check`](docs/tools.md#机构方案离线计算) 离线复算尺寸和前后差异。强度和寿命需另行验证。
 
-[FormFusion Skill](skills/fusion-design/SKILL.md) 含 25 篇参考和 [8 个任务示例](skills/fusion-design/examples)。支持 Agent Skills 的客户端可直接加载目录，其他客户端可用 `fusion_knowledge`、`fusion://knowledge/SKILL.md` 或 `fusion_design` 提示词。工程知识和工作流不依赖特定 AI 平台。
+[FormFusion Skill](skills/fusion-design/SKILL.md) 含 26 篇参考和 [8 个任务示例](skills/fusion-design/examples)。支持 Agent Skills 的客户端可直接加载目录，其他客户端可用 `fusion_knowledge`、`fusion://knowledge/SKILL.md` 或 `fusion_design` 提示词。工程知识和工作流不依赖特定 AI 平台。
 
 ## 配置与维护
 
@@ -227,7 +241,7 @@ segment_size = 6
 ```
 
 - `backend` 可选 `auto`、`native`、`bridge`。只用官方后端时，无法使用插件提供的完整目录、版本、导入和参数化批处理。只用插件时，可按目录查文件，无法使用官方全局搜索。
-- `mode` 可选 `compact`（6 个入口，通过 `fusion_call` 分派）、`standard`（62 个工具）和 `full`（63 个工具，增加受限的 `fusion_native`）。
+- `mode` 可选 `compact`（6 个入口，通过 `fusion_call` 分派）、`standard`（75 个工具）和 `full`（76 个工具，增加受限的 `fusion_native`）。
 - 三个端口必须不同。修改官方端口时同步调整 Fusion 首选项。修改加载项端口后重新安装并重载插件。`timeout` 为服务等待秒数，耗时操作超时后先查实际状态。
 
 | 任务 | PowerShell 命令及影响 |
@@ -284,6 +298,18 @@ FormFusion is an MCP + Skill system with **Autodesk Fusion as the primary design
 
 ### Five-axis robot arm demo
 
+#### v0.7.0 R2 · Tubular arm and parallel-link gripper
+
+![Fusion STEP reimport showing two tubular arm sections and an 80 mm gripper opening](docs/images/a5-distributed.png)
+
+The shoulder, elbow and wrist axes are spaced 550 mm apart. With the arm straight and the gripper closed, the measured reach from shoulder axis to fingertips was **1320 mm**. Eight subassembly designs supply 12 top-level instances. The BOM counts 73 items across 26 part numbers. The root contains no bodies.
+
+Four linkage pairs drive two instances of the same jaw assembly. At 30° of `Grip` rotation the parallel pads were **80 mm** apart. At 48.6° the gap was 120.018 mm. See the [gripper close-up](docs/images/a5-gripper.png), [motion and rebuild tests](docs/test-report.md#a5-review) and [performance results](docs/test-report.md#perf-070).
+
+**Prototype status**　R2 has open [engineering findings](docs/test-report.md#a5-engineering). At horizontal reach, estimated unloaded shoulder torque is 41.37 N·m, above the installed motor's rated stall torque. Tube retention and physical gripper transmission also need redesign.
+
+#### Earlier concept assembly
+
 > Build a five-axis arm using the joint layout and dimensions in the PDF and the existing motor models in Fusion Hub. Reuse motor models where appropriate and make the two gripper fingers move together.
 
 | Working pose · Five-axis assembly | Folded pose · Offset links nest side by side |
@@ -295,7 +321,7 @@ FormFusion is an MCP + Skill system with **Autodesk Fusion as the primary design
 FormFusion created the design and handled export and reimport. The demo also used the native Fusion API to insert motors, model the parts and link joint motion. Driving `GL1` keeps the fingers parallel through a **0–120 mm** opening. With the arm straight and the gripper closed, the measured reach from shoulder axis to fingertips was **1320 mm** (550 + 550 + 220 mm).
 
 - **Round-trip checks** — The F3D retained all five joint limits and the gripper motion links. The STEP file reopened with 342 solids in the exported pose.
-- **Engineering limits** — Fusion found no interference involving the new parts in the straight, folded and fully open gripper poses. The source motors contain internal overlaps. At full horizontal reach, a 2.5 kg payload alone requires about 32.4 N·m at the shoulder, exceeding the A6416's rated stall torque of 20 N·m. This concept demonstrates motion only.
+- **Engineering limits** — Fusion found no interference involving the new parts in the straight, folded and fully open gripper poses. At full horizontal reach, a 2.5 kg payload alone requires about 32.4 N·m at the shoulder, exceeding the A6416's rated stall torque of 20 N·m. This concept demonstrates motion only.
 
 ### Choose a data source
 
@@ -317,7 +343,7 @@ Install Autodesk Fusion, Python 3.12 and [uv](https://docs.astral.sh/uv/). Choos
 ```
 
 1. **Enable the desktop backends.** Sign in to Fusion and enable Fusion MCP Server under Preferences → General → API. In Utilities → Scripts and Add-Ins, check that `FusionDesignBridge` is running. If Fusion was open during installation, stop and start the add-in.
-2. **Check the connection.** Run `.\scripts\doctor.ps1`. Look for `native connected` and `bridge connected`. Bridge v0.6.0 registers 46 handlers. Autodesk's tool list depends on the Fusion build and license.
+2. **Check the connection.** Run `.\scripts\doctor.ps1`. Look for `native connected` and `bridge connected`. Bridge v0.7.0 registers 54 handlers. Autodesk's tool list depends on the Fusion build and license.
 3. **Connect your client.** Configure the clients you use or import a generated template. Reload the MCP connection, then call `fusion_status` and `fusion_capabilities`.
 4. **Start with a read-only request.** Try “List the first ten projects in the active Fusion hub. Leave all designs closed and unchanged.” Then ask for the files and subfolders at the root of a project.
 
@@ -398,7 +424,7 @@ For an electronics enclosure, define the wall thickness, hole positions and asse
 | Slice in PrusaSlicer | Export 3MF or STL and record overall dimensions | Verify size, orientation and the slice preview |
 | Draft in AutoCAD or prepare work in Mastercam | Export a sketch as DXF or a solid as STEP | Check profiles, datums and revisions before drafting or process verification |
 
-**Current coverage.** v0.6.0 provides Fusion-side file import, export and [handoff guidance](skills/fusion-design/references/interoperability.md). A separate application, connected tool or human operator carries out the downstream work. Verify the receiving side independently before reporting success. See the [roadmap](docs/roadmap.md#english).
+**Current coverage.** v0.7.0 provides Fusion-side file import, export and [handoff guidance](skills/fusion-design/references/interoperability.md). A separate application, connected tool or human operator carries out the downstream work. Verify the receiving side independently before reporting success. See the [roadmap](docs/roadmap.md#english).
 
 ### Desktop data tools
 
@@ -456,7 +482,9 @@ Bridge stops if the destination already contains a file with that name. A respon
 
 ### Modeling capabilities and workflow
 
-**v0.6.0 intent-driven design**　Choose a design type, plan a skeleton, audit component ownership and review multi-body definitions. Manage linked components, rigid groups, motion links and BOM counts. Test and restore parameter changes in a new unsaved design. [Examples and scope](docs/tools.md#意图骨架与装配验收)
+**v0.7.0 assembly verification**　[Plan an assembly](docs/tools.md#工程装配与自主验证), enforce ownership checks, create parametric shafts and flanges, insert linked parts and verify quantities, joint positions and section views. Guarded parameter repair checks the original expression first.
+
+**Intent-driven design**　Choose a design type, plan a skeleton, audit component ownership and review multi-body definitions. Manage linked components, rigid groups, motion links and BOM counts. Test and restore parameter changes in a new unsaved design. [Examples and scope](docs/tools.md#意图骨架与装配验收)
 
 **Manufacturing review**　`fusion_batch.check` checks dependencies, cycles and rounded plate clearances. Use `fusion_dfm.check` offline for CNC holes and pockets, FDM walls and coupons, or worst-case fits. After edits, bind `$parameter` values with `fusion_dfm.inspect` and compare measured plate geometry with `fusion_plate.verify`. Findings are advisory. Supplier checks are opt-in.
 
@@ -484,7 +512,7 @@ Check `via` in `fusion_capabilities` for each action. An empty array means the a
 
 **Review a mechanism.** Trace [load paths](skills/fusion-design/references/structural-design.md), compare [transmissions](skills/fusion-design/references/transmission.md) and assess how [weight reduction](skills/fusion-design/references/lightweighting.md) changes stiffness and gravity moments. [`fusion_mechanics.check`](docs/tools.md#机构方案离线计算) computes geometry and compares declared inputs offline. Verify strength and service life separately.
 
-The [FormFusion Skill](skills/fusion-design/SKILL.md) contains 25 references and [eight example workflows](skills/fusion-design/examples). Clients that support Agent Skills can load the directory directly. Others can use the `fusion_knowledge` tool, the `fusion://knowledge/SKILL.md` resource or the `fusion_design` prompt. The engineering notes are written primarily in Chinese.
+The [FormFusion Skill](skills/fusion-design/SKILL.md) contains 26 references and [eight example workflows](skills/fusion-design/examples). Clients that support Agent Skills can load the directory directly. Others can use the `fusion_knowledge` tool, the `fusion://knowledge/SKILL.md` resource or the `fusion_design` prompt. The engineering notes are written primarily in Chinese.
 
 ### Configuration and maintenance
 
@@ -502,7 +530,7 @@ segment_size = 6
 ```
 
 - `backend` accepts `auto`, `native` or `bridge`. Native-only mode lacks full folder browsing, version history, imports and parametric batches. Bridge-only mode supports folder searches but lacks the native global search index.
-- `mode` accepts `compact` (6 entry points including `fusion_call`), `standard` (62 tools) or `full` (63 tools including restricted `fusion_native` operations).
+- `mode` accepts `compact` (6 entry points including `fusion_call`), `standard` (75 tools) or `full` (76 tools including restricted `fusion_native` operations).
 - Assign three different ports. Match the native port in Fusion Preferences. After changing the Bridge port, rerun the installer and reload the add-in. The `timeout` value is in seconds. Check the actual state before retrying any timed-out operation.
 
 | Task | PowerShell command and effect |

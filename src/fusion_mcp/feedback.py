@@ -171,14 +171,35 @@ def delta(before, after, sections=None):
 
 
 async def observe(bridge, doc, measure=False):
-    summary = await bridge.call("inspect", "summary", {}, doc)
+    summary = await bridge.call(
+        "inspect",
+        "summary",
+        {
+            "snapshot": True,
+            "sections": [
+                "parameters",
+                "bodies",
+                "components",
+                "sketches",
+                "joints",
+                "design_intent",
+            ],
+        },
+        doc,
+    )
+    if doc and summary["document_id"] != doc:
+        raise ValueError("Snapshot target changed")
     doc = summary["document_id"]
-    details = await bridge.call("analyze", "summary", {}, doc)
-    names = {x["name"] for x in summary["parameters"]}
-    summary["model_parameters"] = [
-        x for x in details["parameters"] if x["name"] not in names
-    ]
-    summary["validation"] = details["validation"]
+    if not {"model_parameters", "validation", "timeline"} <= summary.keys():
+        # Older add-ins ignore the snapshot flag and only return the sections.
+        details = await bridge.call("analyze", "summary", {}, doc)
+        names = {x["name"] for x in summary["parameters"]}
+        summary["model_parameters"] = [
+            x for x in details["parameters"] if x["name"] not in names
+        ]
+        summary["validation"] = details["validation"]
+        if "timeline" in details:
+            summary["timeline"] = details["timeline"]
     if measure:
         measured = []
         for body in summary["bodies"]:

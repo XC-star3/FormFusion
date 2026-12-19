@@ -1,4 +1,4 @@
-"""Only numeric durations; Fusion's main thread runs one dispatch at a time."""
+"""Numeric durations and counters for a single Fusion main-thread dispatch."""
 
 from contextlib import contextmanager
 from time import perf_counter

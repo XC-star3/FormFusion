@@ -1,6 +1,6 @@
 [project]
 name = "fusion-design-mcp"
-version = "0.6.0"
+version = "0.7.0"
 description = "FormFusion — a local, model-independent MCP server and engineering Skill for Autodesk Fusion"
 requires-python = ">=3.12"
 dependencies = ["mcp>=1.22,<2", "httpx>=0.28,<1", "pydantic>=2.10,<3", "jsonschema>=4.23", "filelock>=3.16", "tomlkit>=0.13","json5>=0.10"]
@@ -18,6 +18,7 @@ packages = ["src/fusion_mcp"]
 [tool.hatch.build.targets.wheel.force-include]
 "skills/fusion-design" = "fusion_mcp/skill"
 "config/default.toml" = "fusion_mcp/default.toml"
+"addin/FusionDesignBridge/plate_recipe.py" = "fusion_mcp/plate_recipe.py"
 
 [tool.pytest.ini_options]
 pythonpath = ["."]

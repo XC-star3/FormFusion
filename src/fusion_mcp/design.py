@@ -68,7 +68,15 @@ def graph(values):
     return {"order": order, "dependencies": dependencies}
 
 
-def review_steps(steps, intent):
+def step_sources(value):
+    if isinstance(value, str) and value.startswith("@"):
+        yield value[1:].split(".")[0]
+    elif isinstance(value, (dict, list)):
+        for child in value.values() if isinstance(value, dict) else value:
+            yield from step_sources(child)
+
+
+def review_steps(steps, intent, *, strict=False, exceptions=None):
     """Use only known step references. An omitted owner means the root."""
     findings, owners, finish, first_solid = [], {}, {}, {}
 
@@ -119,12 +127,9 @@ def review_steps(steps, intent):
             and t in ("plate", "feature", "hole", "thread", "modify")
         ):
             flag("root_geometry", key)
-        for k in ("sketch", "body", "plane"):
-            ref = p.get(k)
-            if isinstance(ref, str) and ref.startswith("@"):
-                source = ref[1:].split(".")[0]
-                if source in owners and owners[source] != owner:
-                    flag("cross_component_reference", key, source=source)
+        for source in sorted(set(step_sources(p))):
+            if source != key and source in owners and owners[source] != owner:
+                flag("cross_component_reference", key, source=source)
         if t == "modify" and a in ("fillet", "chamfer"):
             finish[str(owner)] = key
         elif str(owner) in finish and t in ("feature", "hole", "pattern", "sketch"):
@@ -132,11 +137,21 @@ def review_steps(steps, intent):
         if (t, a) == ("constraints", "fixed"):
             flag("fixed_geometry", key)
     conflicts = {"internal_component_requires_hybrid", "model_in_part_design"}
+    exceptions = exceptions or {}
+    if set(exceptions) - {x["step"] for x in findings if x["code"] not in conflicts}:
+        raise ValueError("Only flagged advisory steps can have exceptions")
+    for x in findings:
+        if x["code"] not in conflicts and x["step"] in exceptions:
+            x["reason"] = exceptions[x["step"]]
+    blockers = [
+        x for x in findings if x["code"] in conflicts or (strict and "reason" not in x)
+    ]
     return {
         "intent": intent,
         "findings": findings,
         "owners": owners,
-        "compatible": not any(x["code"] in conflicts for x in findings),
+        "compatible": not blockers,
+        "blockers": blockers,
     }
 
 
@@ -148,7 +163,12 @@ def check_job(job):
     validate("batch", "check", job)
     steps = compile_batch(job)
     return dict(
-        review_steps(steps, job.get("intent", "part")),
+        review_steps(
+            steps,
+            job.get("intent", "part"),
+            strict=job.get("strict", False),
+            exceptions=job.get("exceptions"),
+        ),
         parameters=graph(job.get("parameters", {})),
     )
 
@@ -246,7 +266,11 @@ def summarize(data, rows, elapsed):
             )
         if row.get("out_of_date"):
             warnings.append({"code": "stale_reference", "path": row["path"]})
-        if row.get("external") and row.get("out_of_date") is None:
+        if (
+            row.get("external")
+            and row.get("version_requested", True)
+            and row.get("out_of_date") is None
+        ):
             warnings.append({"code": "unknown_reference_status", "path": row["path"]})
         if row.get("grounded") and row.get("ground_to_parent"):
             warnings.append({"code": "review_grounding", "path": row["path"]})
@@ -286,9 +310,11 @@ def summarize(data, rows, elapsed):
     }
 
 
-async def inspect(bridge, doc):
+async def inspect(bridge, doc, *, versions=False):
     start = perf_counter()
-    data = await bridge.call("inspect", "summary", {}, doc)
+    data = await bridge.call(
+        "inspect", "summary", {"versions": True} if versions else {}, doc
+    )
     if data["document_id"] != doc:
         raise ValueError("Document changed during audit")
     rows = []
@@ -301,6 +327,7 @@ async def inspect(bridge, doc):
                 "grounded",
                 "body_count",
                 "external",
+                "version_requested",
                 "out_of_date",
                 "ground_to_parent",
                 "part_number",
