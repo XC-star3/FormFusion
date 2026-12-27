@@ -12,7 +12,7 @@ def cli(tmp_path, monkeypatch):
     monkeypatch.syspath_prepend(str(ROOT / "scripts"))
     monkeypatch.setenv("APPDATA", str(tmp_path / "roaming"))
     monkeypatch.setattr(Path, "home", classmethod(lambda _: tmp_path))
-    for key in ("deploy", "clients"):
+    for key in ("deploy", "clients", "doctor"):
         sys.modules.pop(key, None)
     import clients
     import deploy
@@ -20,7 +20,7 @@ def cli(tmp_path, monkeypatch):
     deploy.install()
     deploy.install()
     yield clients, deploy
-    for key in ("deploy", "clients"):
+    for key in ("deploy", "clients", "doctor"):
         sys.modules.pop(key, None)
 
 
@@ -62,3 +62,26 @@ def test_conflict(cli):
     with pytest.raises(SystemExit):
         deploy.install()
     assert (deploy.SKILL / "SKILL.md").read_text() == "custom"
+
+
+@pytest.mark.parametrize("running", ["0.7.0", "0.8.0", None])
+async def test_doctor_distinguishes_running_bridge_from_manifest(
+    cli, running, monkeypatch, capsys
+):
+    import doctor
+
+    async def status(_engine):
+        return {
+            "native": None,
+            "bridge": {"bridge_version": running, "handlers": []} if running else None,
+            "errors": {} if running else {"bridge": "Not started"},
+        }
+
+    monkeypatch.setattr(doctor.Engine, "status", status)
+    await doctor.check()
+    out = capsys.readouterr().out
+    assert "FormFusion server: 0.8.0 Installed Bridge: 0.8.0" in out
+    assert ("Bridge version mismatch" in out) == (running == "0.7.0")
+    assert ("modal dialog" in out) == (running is None)
+    if running:
+        assert f"Running Bridge: {running}" in out

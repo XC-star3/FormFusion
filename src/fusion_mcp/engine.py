@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 
 from filelock import FileLock, Timeout
 
-from . import api_docs, design, dfm, engineering, mechanics, robustness
+from . import __version__, api_docs, design, dfm, engineering, mechanics, robustness
 from .backends import (
     Bridge,
     Native,
@@ -85,6 +85,7 @@ class Engine:
 
     async def status(self, detail=False):
         data = {
+            "server_version": __version__,
             "mode": self.cfg.mode,
             "backend": self.cfg.backend,
             "native": None,

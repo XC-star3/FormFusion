@@ -89,7 +89,7 @@ def install(bridge):
             result = dict(
                 document_id=DOCUMENT,
                 version="SDK fixture",
-                bridge_version="0.7.0",
+                bridge_version="0.8.0",
                 assembly_overview=1,
                 snapshot_summary=1,
                 handlers=list(handlers),

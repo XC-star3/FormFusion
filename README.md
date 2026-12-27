@@ -10,6 +10,10 @@ FormFusion 是以 **Autodesk Fusion 为主设计环境**的 MCP + Skill 系统�
 
 **项目范围**　FormFusion 在 Fusion 中维护主模型、参数、装配关系和版本，按任务与其他软件协作。它提供本机 MCP 服务、Fusion 加载项和工程设计 Skill，无需额外的模型 API Key 或独立建模 CLI。[FormWeave（形织）](docs/roadmap.md#formweave) 是另一个通用 CAD 构想，允许不同 CAD 软件各自作为主设计环境。
 
+## v0.8.0 · 本地实机验证
+
+Fusion 2707.1.38 与 Bridge 0.8.0 上，四孔板 20 组改参全部重建并恢复。相对 v0.6.0，批量建模热测中位数降低 31.07%，120 实例阵列的装配概览由两次 MCP 调用降到一次。查看[数据与适用范围](docs/test-report.md#perf-080)及[复测步骤](docs/development.md#perf-benchmark)。机械臂 R3 另行验收。
+
 ## 五轴机械臂演示
 
 ### v0.7.0 R2 · 长管臂与平行连杆夹爪
@@ -57,9 +61,11 @@ FormFusion 是以 **Autodesk Fusion 为主设计环境**的 MCP + Skill 系统�
 ```
 
 1. **启用桌面连接。** 启动并登录 Fusion，在「首选项 → 常规 → API」启用 Fusion MCP Server。在「实用程序 → 脚本和加载项」确认 `FusionDesignBridge` 正在运行。若安装时 Fusion 已打开，停止后重新运行该加载项。
-2. **检查连接。** 运行 `.\scripts\doctor.ps1`。同时看到 `native connected` 和 `bridge connected` 时可使用两个后端。v0.7.0 的 Bridge 注册 54 个处理模块，官方工具数由当前版本和许可决定。
+2. **检查连接。** 运行 `.\scripts\doctor.ps1`。同时看到 `native connected` 和 `bridge connected` 时可使用两个后端。v0.8.0 的 Bridge 注册 54 个处理模块，官方工具数由当前版本和许可决定。
 3. **选择客户端。** 只配置实际使用的客户端，或手动导入模板。重载客户端的 MCP 连接后，先调用 `fusion_status`，再调用 `fusion_capabilities`。
 4. **第一次试用建议只读。** “列出 Fusion 当前 Hub 的项目，显示前 10 个。不要打开或修改任何设计。” 再让 AI 按项目列出根目录文件和子文件夹。
+
+**重载后仍看到旧版本时**，先关闭 Fusion 的加载项窗口，运行 `.\scripts\doctor.ps1`。对照本地服务、已安装 Bridge 和运行中 Bridge 三个版本。客户端调用 `fusion_status` 时，`server_version` 表示当前 MCP 会话加载的服务版本，`bridge.bridge_version` 表示 Fusion 内运行的插件版本，`bridge.version` 是 Fusion 本身的版本。只有客户端仍使用旧服务时，重连该客户端的 MCP 即可。
 
 已有安装继续使用 `fusion_mcp` 模块、`fusion_*` 工具、`fusion-design` Skill 和 `.fusion-design` 用户目录，无需迁移。安装会创建项目内的 `.venv`、部署加载项和通用 Skill、生成客户端模板并运行诊断。它保留已有 AI 客户端配置，不向 Fusion 内置 Python 安装第三方包。客户端启动命令引用该项目的绝对路径，移动目录后需重新生成配置。
 
@@ -138,7 +144,7 @@ flowchart TB
 | PrusaSlicer 切片 | 导出 3MF 或 STL，记录外形尺寸 | 核对尺寸、摆放方向和切片预览 |
 | AutoCAD 制图、Mastercam 工艺准备 | 按用途导出草图 DXF 或实体 STEP | 分别完成制图或工艺验证，检查轮廓、基准和版本 |
 
-**当前能力**　v0.7.0 提供 Fusion 侧文件导入、导出和[协作指引](skills/fusion-design/references/interoperability.md)。外部步骤由相应软件、已接入的工具或人工完成。导出成功只证明文件已生成，接收端的执行结果需单独验证。具体计划见[协作路线](docs/roadmap.md#跨软件协作)。
+**当前能力**　v0.8.0 提供 Fusion 侧文件导入、导出和[协作指引](skills/fusion-design/references/interoperability.md)。外部步骤由相应软件、已接入的工具或人工完成。导出成功只证明文件已生成，接收端的执行结果需单独验证。具体计划见[协作路线](docs/roadmap.md#跨软件协作)。
 
 ## 桌面数据工具
 
@@ -193,7 +199,7 @@ flowchart TB
 
 ## 建模能力与工作流
 
-**v0.7.0 工程装配与验证**　先按[装配计划](docs/tools.md#工程装配与自主验证)核对制造和采购边界。按需启用严格预检，生成参数化轴套与法兰，分层关联零件，复核 BOM、关节运动和多视图剖面。参数修复会先核对原表达式。
+**v0.8.0 工程装配与验证**　先按[装配计划](docs/tools.md#工程装配与自主验证)核对制造和采购边界。按需启用严格预检，生成参数化轴套与法兰，分层关联零件，复核 BOM、关节运动和多视图剖面。参数修复会先核对原表达式。
 
 **意图驱动设计**　按独立零件、复用和物料清单选择设计类型。生成参数骨架，审查组件归属与多实体项，管理外部组件、刚性组和运动关联。用隔离配方改参、实测并恢复。[操作示例和限制](docs/tools.md#意图骨架与装配验收)
 
@@ -296,6 +302,10 @@ FormFusion is an MCP + Skill system with **Autodesk Fusion as the primary design
 
 **Scope.** Fusion holds the editable design, parameters, assembly relationships and versions. FormFusion combines a local MCP server, a Fusion add-in and an engineering Skill. It requires no additional model API key or standalone modeling CLI. [FormWeave (形织)](docs/roadmap.md#formweave-vision) is a separate concept in which any supported CAD application could be the primary design environment.
 
+### v0.8.0 desktop verification
+
+All 20 mounting-plate edits rebuilt and restored in Fusion 2707.1.38 with Bridge 0.8.0. Against v0.6.0, median warm batch latency fell by 31.07%. A 120-instance array required one MCP call for the assembly overview, down from two. See the [measurements and limits](docs/test-report.md#perf-080).
+
 ### Five-axis robot arm demo
 
 #### v0.7.0 R2 · Tubular arm and parallel-link gripper
@@ -343,7 +353,7 @@ Install Autodesk Fusion, Python 3.12 and [uv](https://docs.astral.sh/uv/). Choos
 ```
 
 1. **Enable the desktop backends.** Sign in to Fusion and enable Fusion MCP Server under Preferences → General → API. In Utilities → Scripts and Add-Ins, check that `FusionDesignBridge` is running. If Fusion was open during installation, stop and start the add-in.
-2. **Check the connection.** Run `.\scripts\doctor.ps1`. Look for `native connected` and `bridge connected`. Bridge v0.7.0 registers 54 handlers. Autodesk's tool list depends on the Fusion build and license.
+2. **Check the connection.** Run `.\scripts\doctor.ps1`. Look for `native connected` and `bridge connected`. Bridge v0.8.0 registers 54 handlers. Autodesk's tool list depends on the Fusion build and license.
 3. **Connect your client.** Configure the clients you use or import a generated template. Reload the MCP connection, then call `fusion_status` and `fusion_capabilities`.
 4. **Start with a read-only request.** Try “List the first ten projects in the active Fusion hub. Leave all designs closed and unchanged.” Then ask for the files and subfolders at the root of a project.
 

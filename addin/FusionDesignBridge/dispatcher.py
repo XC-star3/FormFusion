@@ -98,7 +98,7 @@ def execute(tool, action, params, document_id=None):
             "ground_to_parent": True,
             "document_id": current,
             "handlers": sorted(HANDLERS),
-            "bridge_version": "0.7.0",
+            "bridge_version": "0.8.0",
         }
     if (tool, action) == ("segment", "run"):
         return segments.run(params, document_id, execute)

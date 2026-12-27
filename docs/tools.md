@@ -316,6 +316,8 @@ Bridge 0.7.0 的 `component.list`、`inspect.summary` 和 `design_audit.inspect`
 
 `get`
 
+从 v0.8.0 起，`result.server_version` 表示本次 MCP 连接加载的服务版本。`result.bridge.bridge_version` 是 Fusion 进程中运行的加载项版本，`result.bridge.version` 是 Fusion 的产品版本。Bridge 为 `null` 时检查 `result.errors.bridge`。运行 `.\scripts\doctor.ps1` 可对照磁盘清单，确认需要重载的是加载项还是客户端的 MCP 连接。
+
 ### fusion_capabilities
 
 `list ?tool ?detail ?group`

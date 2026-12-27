@@ -1,0 +1,42 @@
+{
+  "completed": true,
+  "versions": [
+    "0.6.0",
+    "0.8.0"
+  ],
+  "fusion": "2707.1.38",
+  "bridge": "0.8.0",
+  "compact_bridge": true,
+  "workload": "12x10 spacer array",
+  "attempts": 2,
+  "failures": 0,
+  "failure_rate": 0.0,
+  "tokenizer": "o200k_base",
+  "components": 120,
+  "joints": 0,
+  "equivalent": true,
+  "baseline": {
+    "mcp_calls": 2,
+    "bridge_requests": 2,
+    "response_bytes": 60360,
+    "response_tokens": 29668,
+    "timeline_rows": 8,
+    "repeated_timeline_rows": 4
+  },
+  "current": {
+    "mcp_calls": 1,
+    "bridge_requests": 1,
+    "response_bytes": 330,
+    "response_tokens": 97,
+    "timeline_rows": 4,
+    "repeated_timeline_rows": 0
+  },
+  "reduction_pct": {
+    "mcp_calls": 50.0,
+    "bridge_requests": 50.0,
+    "response_bytes": 99.45,
+    "response_tokens": 99.67,
+    "timeline_rows": 50.0,
+    "repeated_timeline_rows": 100.0
+  }
+}

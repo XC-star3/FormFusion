@@ -4,12 +4,16 @@ import asyncio
 import json
 import math
 import os
-import statistics
 import time
 
 from fusion_mcp.backends import Bridge
 from fusion_mcp.config import SKILL, settings
 from fusion_mcp.engine import Engine
+
+if __package__:
+    from .benchmark_stats import attempt, percentiles
+else:
+    from benchmark_stats import attempt, percentiles
 
 
 class PerRequest(Bridge):
@@ -75,18 +79,17 @@ async def sample(engine, plate):
 
 def summary(samples):
     return {
-        k: [
-            round(statistics.median(seq), 2),
-            round(sorted(seq)[math.ceil(len(seq) * 0.95) - 1], 2),
-        ]
+        k: {
+            label: round(value, 2)
+            for label, value in percentiles(s[k] for s in samples).items()
+        }
         for k in samples[0]
-        for seq in [[s[k] for s in samples]]
     }
 
 
 async def main():
     plate = json.loads((SKILL / "examples/mounting-plate.json").read_text("utf8"))
-    repeats = int(os.getenv("FUSION_BENCH_REPEATS", "2"))
+    repeats = int(os.getenv("FUSION_BENCH_REPEATS", "5"))
     if not 1 <= repeats <= 20:
         raise ValueError("Use 1–20 warm samples")
     cfg = settings()
@@ -94,7 +97,6 @@ async def main():
     probe = Bridge(cfg)
     try:
         info = await probe.call("status", "get", {})
-        print(info["version"], info["bridge_version"], flush=True)
         if not info.get("segment_limit"):
             raise RuntimeError("Reload Bridge >=0.3.0")
     finally:
@@ -108,35 +110,15 @@ async def main():
         engine = Engine(cfg)
         engine.bridge = kind(cfg)
         samples = []
+        report = dict(mode=label, fusion=info["version"], bridge=info["bridge_version"])
         try:
             for _ in range(1 + repeats):
-                samples.append(await sample(engine, plate))
+                with attempt(report):
+                    samples.append(await sample(engine, plate))
             cold, *warm = samples
-            print(
-                json.dumps(
-                    dict(
-                        mode=label,
-                        cold=summary([cold]),
-                        warm=summary(warm),
-                        attempts=len(samples),
-                        failures=0,
-                    )
-                ),
-                flush=True,
-            )
-        except Exception:
-            print(
-                label,
-                "failed; stopping without replay",
-                {
-                    "attempts": len(samples) + 1,
-                    "failures": 1,
-                    "failure_rate": 1 / (len(samples) + 1),
-                },
-                flush=True,
-            )
-            raise
+            report.update(cold=summary([cold]), warm=summary(warm))
         finally:
+            print(json.dumps(report, allow_nan=False), flush=True)
             await engine.close()
 
 

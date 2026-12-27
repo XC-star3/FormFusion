@@ -6,7 +6,7 @@
 
 FormFusion 以 Fusion 为主设计环境。项目范围既包括 Fusion 原生建模，也包括接收外部设计、向专业工具交付模型，以及把反馈落实到 Fusion 主模型。
 
-当前版本为 **v0.7.0**。[更新记录](../CHANGELOG.md)列出已交付功能。以下计划按验收结果推进，版本号暂定。
+当前版本为 **v0.8.0**。详见[更新记录](../CHANGELOG.md)。后续计划按验收结果推进，版本号暂定。
 
 ## 如何衡量进展
 
@@ -25,6 +25,7 @@ FormFusion 以 Fusion 为主设计环境。项目范围既包括 Fusion 原生�
 | v0.5.0 已交付 | 参数化建模与工程设计增强。增加 CNC 与 FDM 预检、改参验证和 Skill 工艺指导 | 对安装板、法兰、外壳和转轴装配进行改参回归，记录约束、几何、运动及导出结果 |
 | v0.6.0 已交付 | 意图驱动设计、参数骨架、分布式装配、结构设计、传动与轻量化 | 离线复算机构案例，审查组件归属，在隔离文档实测骨架与改参恢复。新增装配接口的实机覆盖见[测试报告](test-report.md) |
 | v0.7.0 已交付 | 装配计划、严格归属、受控修复、姿态采样、多视图和源端分区读取 | [独立机械臂工程](test-report.md#a5-review)验证外部实例复用、原生特征、关节及 BOM |
+| v0.8.0 已交付 | 实机基础测试、版本诊断、参数化安装板回归、性能门槛和故障路径 | [实机记录](test-report.md#perf-080)覆盖四孔板、改参恢复及 120 实例阵列。R3 机械臂重画完成后另行验收 |
 | 后续 · 跨软件协作 | 围绕同一版 Fusion 设计组织文件交接，按需对接外部 Skill 或 MCP | 逐项记录 Fusion 导出、接收端读取、下游结果和反馈回验，标出未验证的环节 |
 | 后续 · 多客户端接续 | 将写入绑定到会话与目标文档，重连后重新识别目标 | 客户端 A 建模、B 修改、A 复核。竞争写入、断线和人工切换文档时不误写、不重复提交 |
 
@@ -64,7 +65,7 @@ FormFusion 以 Fusion 为主设计环境。项目范围既包括 Fusion 原生�
 
 **FormFusion aims to offer the most complete feature set, strongest engineering design capabilities and broadest AI compatibility of any MCP + Skill system in the Autodesk Fusion ecosystem.**
 
-The [current release](../CHANGELOG.md) is **v0.7.0**. Future milestones are proposals. Track coverage by Fusion version and backend, verify editable design intent after parameter changes, and distinguish live AI clients from SDK and configuration tests.
+The [current version](../CHANGELOG.md) is **v0.8.0**. Future milestones are proposals. Track coverage by Fusion version and backend, verify editable design intent after parameter changes, and distinguish live AI clients from SDK and configuration tests.
 
 | Stage | Acceptance criteria |
 |---|---|
@@ -73,6 +74,7 @@ The [current release](../CHANGELOG.md) is **v0.7.0**. Future milestones are prop
 | v0.5.0 · Delivered · Parametric design and engineering | Rebuild a plate, flange, enclosure and shaft assembly after edits. Check constraints, dimensions, interference, motion, timeline health and exports. Extend the Skill with methods for diagnosis and recovery. |
 | v0.6.0 · Delivered · Design intent and engineering review | Compare transmissions, sections and mass changes. Audit ownership, create a skeleton, manage linked assemblies and verify parameter changes in isolation. See [test coverage](test-report.md) for desktop limits. |
 | v0.7.0 · Delivered · Assembly and verification | [Desktop tests](test-report.md#a5-review) cover source-side filtering, parametric features, linked components, motion samples, BOM reconciliation and visual review on a separate arm design. |
+| v0.8.0 · Delivered · Fusion smoke and performance gates | [Desktop results](test-report.md#perf-080) cover strict preflight, rebuilds and restoration, compact reads, snapshots, captures, exports and failure paths. The R3 arm redesign remains a separate acceptance milestone. |
 | Cross-application collaboration | Track the Fusion revision, exported artifact, receiving application checks and feedback applied to the design. Report unverified steps explicitly. |
 | Client handoff | Have one AI client create a design, another edit it and the first verify it. Check session and document identity across conflicting writes, reconnects and manual document changes. |
 

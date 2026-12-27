@@ -5,6 +5,7 @@ import weakref
 from mcp import types as mt
 from mcp.server.lowlevel import Server
 
+from . import __version__
 from .catalog import (
     DATA_SPECS,
     DESIGN_FLAGS,
@@ -375,7 +376,7 @@ def definitions(mode):
 def create(cfg):
     app = Server(
         "fusion-design",
-        version="0.7.0",
+        version=__version__,
         instructions="FormFusion for Autodesk Fusion. Use fusion_status then fusion_capabilities. Existing-design writes need document_id. Units mm/deg. Check geometry after changes. Read fusion_knowledge SKILL.md for workflow.",
     )
     engine = Engine(cfg)
@@ -452,7 +453,12 @@ def create(cfg):
             content=[
                 mt.TextContent(
                     type="text",
-                    text=json.dumps(payload, ensure_ascii=False, allow_nan=False),
+                    text=json.dumps(
+                        payload,
+                        ensure_ascii=False,
+                        allow_nan=False,
+                        separators=(",", ":"),
+                    ),
                 ),
                 *images,
             ],

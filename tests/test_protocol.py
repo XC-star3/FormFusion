@@ -21,7 +21,8 @@ from fusion_mcp.server import create
 
 async def contract(r, w):
     async with ClientSession(r, w) as s:
-        await s.initialize()
+        init = await s.initialize()
+        assert init.serverInfo.version == "0.8.0"
         names = {t.name for t in (await s.list_tools()).tools}
         assert {"fusion_batch", "fusion_knowledge", "fusion_status"} <= names
         plan = await s.call_tool(
@@ -32,6 +33,9 @@ async def contract(r, w):
             },
         )
         assert plan.structuredContent["result"]["bom"] == {"Link": 2}
+        assert plan.content[0].text == json.dumps(
+            plan.structuredContent, ensure_ascii=False, separators=(",", ":")
+        )
         evidence = await s.call_tool(
             "fusion_design_plan",
             {
@@ -225,9 +229,9 @@ async def contract(r, w):
                 "fusion_knowledge", {"action": "read", "params": {"topic": "../secret"}}
             )
         ).isError
-        assert (await s.call_tool("fusion_status", {})).structuredContent["result"][
-            "bridge"
-        ] is None
+        status = (await s.call_tool("fusion_status", {})).structuredContent["result"]
+        assert status["bridge"] is None
+        assert status["server_version"] == init.serverInfo.version
 
 
 async def test_stdio(tmp_path):
