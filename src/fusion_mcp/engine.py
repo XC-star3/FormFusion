@@ -10,6 +10,7 @@ from . import __version__, api_docs, design, dfm, engineering, mechanics, robust
 from .backends import (
     Bridge,
     Native,
+    NotStarted,
     Unavailable,
     UnknownOutcome,
     native_page,
@@ -23,6 +24,7 @@ from .feedback import feedback, observe, recipe_links, scoped
 from .knowledge import entries, read
 from .plate import build_plate, plan_plate, preflight, verify_plate
 from .project_ids import bridge_project
+from .task_control import TaskControl
 from .workflows import (
     compile_batch,
     literal_lengths,
@@ -30,6 +32,10 @@ from .workflows import (
     parameter_units,
     substitute,
 )
+
+
+class Rejected(ValueError):
+    """Input rejected before any backend operation."""
 
 
 def uid():
@@ -62,26 +68,46 @@ class Engine:
         self.bridge = Bridge(cfg)
         self.native = Native(cfg)
         self.jobs = set()
+        self.control = TaskControl(path, load, save)
         self.lock = asyncio.Lock()
         HOME.mkdir(mode=0o700, parents=True, exist_ok=True)
 
     @asynccontextmanager
-    async def exclusive(self):
-        async with self.lock:
-            lock = FileLock(str(HOME / "fusion.lock"))
-            deadline = time.monotonic() + self.cfg.timeout
+    async def exclusive(self, cancelled=None):
+        # One deadline for both locks, never a timeout around an active CAD call.
+        lock = FileLock(str(HOME / "fusion.lock"))
+        deadline = time.monotonic() + self.cfg.timeout
+        acquired = False
+        try:
             while True:
+                if cancelled and cancelled():
+                    raise BatchCancelled
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise NotStarted("Fusion busy. Check fusion_task.")
+                if not acquired:
+                    try:
+                        async with asyncio.timeout(
+                            min(0.05, remaining) if cancelled else remaining
+                        ):
+                            await self.lock.acquire()
+                            acquired = True
+                    except TimeoutError:
+                        continue
+                    # Recheck the shared deadline and cancellation after queueing.
+                    continue
                 try:
                     lock.acquire(timeout=0)
                     break
                 except Timeout:
-                    if time.monotonic() >= deadline:
-                        raise TimeoutError("Fusion busy. Check fusion_task.") from None
-                    await asyncio.sleep(0.05)
+                    await asyncio.sleep(min(0.05, remaining))
             try:
                 yield
             finally:
                 lock.release()
+        finally:
+            if acquired:
+                self.lock.release()
 
     async def status(self, detail=False):
         data = {
@@ -148,7 +174,9 @@ class Engine:
                     and a == "check"
                     or t == "dfm"
                     and "parameters" in handlers
-                    or (t in ("snapshot", "batch", "compare") and "inspect" in handlers)
+                    or (t, a) == ("snapshot", "get")
+                    or t == "compare"
+                    or (t in ("snapshot", "batch") and "inspect" in handlers)
                 ):
                     via.append("core")
                 if (
@@ -193,7 +221,16 @@ class Engine:
                             m = None
                         if m and supports(self.native.tools.get(m[0]), m[1]):
                             via.append("native")
-                available.append({"action": a, "via": via})
+                entry = {"action": a, "via": via}
+                if t == "compare" and "inspect" not in handlers:
+                    entry["requires"] = ["after"]
+                if t == "bom" and "bridge" in via:
+                    entry["scoped"] = out["bridge"].get("bom_scope") == 1
+                    entry["purchase_boundaries"] = (
+                        entry["scoped"]
+                        or out["bridge"].get("bridge_version") == "0.8.0"
+                    )
+                available.append(entry)
             tools[t] = {"contract": SPECS[t], "actions": available}
         if not tools:
             raise ValueError("Unknown tool")
@@ -217,7 +254,7 @@ class Engine:
             and "view" not in p
         )
         if needs_doc and not doc:
-            raise ValueError("Pass document_id from fusion_status for writes")
+            raise Rejected("Pass document_id from fusion_status for writes")
         if self.cfg.backend != "bridge" and mapping:
             try:
                 await self.native.discover()
@@ -239,7 +276,7 @@ class Engine:
                             else await self.native.active()
                         )
                         if actual != doc:
-                            raise ValueError("Active document changed")
+                            raise Rejected("Active document changed")
                     value = await self.native.call(op, args)
                     if t == "projects" or (t, a) == ("files", "search"):
                         return "native", native_page(t, p, value)
@@ -276,6 +313,16 @@ class Engine:
             raise Unavailable(
                 "Native integer tokens cannot be used by Bridge. Re-select geometry."
             )
+        if t == "bom" and set(p) - {"include_assemblies", "materials"}:
+            status = await self.bridge.call("status", "get", {})
+            # 0.8.0 already implements the audit's internal purchase filter.
+            legacy_boundary = status.get("bridge_version") == "0.8.0" and set(p) <= {
+                "include_assemblies",
+                "materials",
+                "purchase_boundaries",
+            }
+            if status.get("bom_scope") != 1 and not legacy_boundary:
+                raise Unavailable("Reload Bridge 0.8.1+ for scoped BOM and diagnostics")
         if t == "dfm":
             if not doc:
                 raise ValueError("Pass document_id for live parameter review")
@@ -356,20 +403,17 @@ class Engine:
         save("snapshots", key, info)
         return key
 
-    def task(self, a, p):
+    def task(self, a, p, session=None):
         if a == "list":
             recent = sorted(
                 (HOME / "tasks").glob("*.json"),
                 key=lambda x: x.stat().st_mtime,
                 reverse=True,
             )[:30]
-            return [load("tasks", f.stem) for f in recent]
-        key = p["task_id"]
-        data = load("tasks", key)
-        if a == "cancel" and data["state"] in ("queued", "running"):
-            save("cancel", key, True)
-            data["cancel_requested"] = True
-        return data
+            return [self.control.read(f.stem) for f in recent]
+        if a == "get":
+            return self.control.read(p["task_id"])
+        return self.control.change(a, p, session)
 
     async def batch(self, r, session):
         steps = compile_batch(r.params)
@@ -411,15 +455,18 @@ class Engine:
             "created": time.time(),
             "preflight": report,
         }
-        save("tasks", key, record)
+        lease, token = self.control.start(record, r.params.get("background"))
+
+        def cancelled():
+            return path("cancel", key).exists()
 
         async def execute():
             results = {}
             try:
-                async with self.exclusive():
-                    if path("cancel", key).exists():
+                async with self.exclusive(cancelled):
+                    if cancelled():
                         record["state"] = "cancelled"
-                        return record
+                        raise BatchCancelled
                     doc = r.document_id
                     if not doc:
                         info = await self.bridge.call(
@@ -431,6 +478,9 @@ class Engine:
                     if r.document_id:
                         record["before"] = await self.checkpoint(doc)
                     record["state"] = "running"
+                    save("tasks", key, record)
+                    if cancelled():
+                        raise BatchCancelled
 
                     def complete(name, value):
                         results[name] = value
@@ -449,10 +499,11 @@ class Engine:
                         doc,
                         self.cfg.segment_size,
                         task_id=key,
-                        cancelled=lambda: path("cancel", key).exists(),
+                        cancelled=cancelled,
                         progress=progress,
                     )
                     record["segment_size"] = runner.limit
+                    plate_parameters = None
                     while len(record["done"]) < len(steps):
                         remaining = steps[len(record["done"]) :]
                         name, t, a, params = remaining[0]
@@ -461,12 +512,17 @@ class Engine:
                             raise BatchCancelled
                         rows = resolved_group(remaining, results, runner.limit)
                         if rows:
-                            await runner.run(rows, complete)
+                            plate_parameters = await runner.run_group(
+                                rows, remaining[len(rows) :], complete
+                            )
                         else:
                             args = substitute(params, results)
                             validate(t, a, args)
                             if t == "plate":
-                                value = await build_plate(runner, args, name)
+                                value = await build_plate(
+                                    runner, args, name, parameters=plate_parameters
+                                )
+                                plate_parameters = None
                                 complete(name, value)
                             else:
                                 await runner.run([(name, t, a, args)], complete)
@@ -495,6 +551,8 @@ class Engine:
             except BatchCancelled:
                 record["state"] = "cancelled"
             except (Exception, asyncio.CancelledError) as exc:
+                if isinstance(exc, NotStarted):
+                    record["last_request_outcome"] = "not_started"
                 if isinstance(exc, UnknownOutcome):
                     record["recovery"] = (
                         "Inspect current model before resuming. Do not replay."
@@ -509,24 +567,32 @@ class Engine:
                     state="unknown"
                     if isinstance(exc, (UnknownOutcome, asyncio.CancelledError))
                     else "partial"
-                    if record["done"] or record.get("step")
+                    if record["done"]
+                    or record.get("step")
+                    or (not r.document_id and record.get("document_id"))
                     else "failed",
                     error=str(exc)[:900],
                 )
             finally:
                 save("tasks", key, record)
-            return dict(record, results=results)
+            return dict(self.control.public(record), results=results)
 
         job = asyncio.create_task(execute())
         self.jobs.add(job)
         job.add_done_callback(self.jobs.discard)
-        return dict(record) if r.params.get("background") else await asyncio.shield(job)
+        job.add_done_callback(lambda _: lease.release())
+        if token:
+            return dict(self.control.public(record), takeover_token=token)
+        return await asyncio.shield(job)
 
     async def invoke(self, t, arguments, session):
-        r = Request.model_validate(arguments)
-        a = r.action or next(iter(OPS[t]))
-        p = r.params
-        validate(t, a, p)
+        try:
+            r = Request.model_validate(arguments)
+            a = r.action or next(iter(OPS[t]))
+            p = r.params
+            validate(t, a, p)
+        except ValueError as exc:
+            raise Rejected(str(exc)) from exc
         if t == "design_plan":
             return "core", engineering.plan(p)
         if (t, a) == ("dependency_graph", "check"):
@@ -567,9 +633,11 @@ class Engine:
         if t == "knowledge":
             return "core", sorted(entries()) if a == "list" else read(p["topic"])
         if t == "task":
-            return "core", self.task(a, p)
+            return "core", self.task(a, p, session)
         if t == "batch":
             return "bridge" if a == "run" else "core", await self.batch(r, session)
+        if (t, a) == ("snapshot", "get") or (t == "compare" and "after" in p):
+            return "core", await feedback(self, r, a, p, load, save, uid)
         async with self.exclusive():
             if t == "status":
                 return "core", await self.status()
@@ -599,6 +667,13 @@ class Engine:
                     and isinstance(data[0], dict)
                 ):
                     data[0]["before_snapshot"] = checkpoint
+            except NotStarted as error:
+                # A legacy plate can already contain earlier primitive writes.
+                if t == "plate" and a == "create":
+                    raise UnknownOutcome(
+                        "Plate request did not start. Inspect earlier steps before retry."
+                    ) from error
+                raise
             except UnknownOutcome as error:
                 state = await self.status()
                 raise UnknownOutcome(

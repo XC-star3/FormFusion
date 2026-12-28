@@ -83,8 +83,8 @@ class FakeFusion:
         self.parameters = RESTORED.copy()
         self.active = EXISTING
         self.built_document = DOC
-        self.versions = ["0.8.0", "0.8.0"]
-        self.server_versions = ["0.8.0", "0.8.0"]
+        self.versions = [smoke.BRIDGE_VERSION] * 2
+        self.server_versions = [smoke.BRIDGE_VERSION] * 2
         self.target_error = "Target changed. Inspect the active document."
         self.write_failure = None
         self.write_outcome = "inspect_before_retry"
@@ -253,7 +253,7 @@ async def test_smoke_rejects_identical_feature_flags_on_old_bridge(
 ):
     fusion = FakeFusion(monkeypatch, tmp_path)
     fusion.versions[1] = "0.7.9"
-    with pytest.raises(RuntimeError, match="Expected Bridge 0.8.0"):
+    with pytest.raises(RuntimeError, match=f"Expected Bridge {smoke.BRIDGE_VERSION}"):
         await smoke.smoke(use_http=True)
     assert [call[1] for call in fusion.calls] == ["status", "status"]
 

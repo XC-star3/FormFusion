@@ -1,5 +1,6 @@
 """Read-only Fusion SDK doubles for the paired overview workload."""
 
+import json
 import sys
 from pathlib import Path
 from types import ModuleType
@@ -37,6 +38,8 @@ def install(bridge):
     from addin.FusionDesignBridge import timing
     from addin.FusionDesignBridge.handlers import inspection
 
+    manifest = Path(timing.__file__).with_name("FusionDesignBridge.manifest")
+    bridge_version = json.loads(manifest.read_text("utf-8-sig"))["version"]
     root = NS(
         name="Fixture",
         allOccurrences=Items(occurrence(i) for i in range(120)),
@@ -89,7 +92,7 @@ def install(bridge):
             result = dict(
                 document_id=DOCUMENT,
                 version="SDK fixture",
-                bridge_version="0.8.0",
+                bridge_version=bridge_version,
                 assembly_overview=1,
                 snapshot_summary=1,
                 handlers=list(handlers),

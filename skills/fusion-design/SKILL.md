@@ -40,6 +40,12 @@ description: Use Autodesk Fusion (Fusion 360) for parametric parts, assemblies, 
 
 7. 对可复用设计按[改参验收](references/design-robustness.md)声明响应量与不变量。先用 `fusion_design_audit.check` 审查配方。隔离测试用 `fusion_robustness_test`，核对改后尺寸和恢复结果。有时间线异常先排查最早失败项。
 
+## 跨会话与恢复
+
+- 后台任务只允许控制会话取消。重连后仅在用户明确要求接管时使用单次 takeover_token。不要公开令牌。取消请求发出后核对任务状态和实际设计。
+- 结果为 unknown 或 partial 时，先检查已完成步骤和实际模型。not_started 只说明当前请求未开始。已有 snapshot_id 可离线读取，指定 before 和 after 可离线比较。
+- 大型装配优先按采购料号停止展开。先查 bom 能力，scoped 可用时再限制子装配路径或深度，核对是否有截断，汇总完整分页后再评审数量。
+
 ## 按需阅读
 
 - 查看 Hub、项目、文件夹、文件版本，或打开、导入、保存设计时先读[桌面数据与文件](references/desktop-data.md)。优先复用已登录的 Fusion 桌面端。

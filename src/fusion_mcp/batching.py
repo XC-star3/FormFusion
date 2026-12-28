@@ -54,6 +54,28 @@ class Runner:
         self.progress("done", f"{label}.plate_recipe.run")
         return body
 
+    async def run_group(self, rows, following, done):
+        # Use an unused segment slot for the next plate's read. The Bridge
+        # still checks the document, executes in order and honors cancellation.
+        if (
+            not self.plate_recipe
+            or len(rows) >= self.limit
+            or not following
+            or following[0][1] != "plate"
+            or "component" in following[0][3]
+            or not all(row[1] == "parameters" for row in rows)
+        ):
+            await self.run(rows, done)
+            return None
+        read_id = following[0][0] + ".parameters.list"
+
+        def confirmed(name, value):
+            if name != read_id:
+                done(name, value)
+
+        values = await self.run([*rows, (read_id, "parameters", "list", {})], confirmed)
+        return values[-1]
+
     async def run(self, rows, done=None):
         output = []
         while rows:

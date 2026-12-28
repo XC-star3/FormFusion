@@ -130,6 +130,7 @@ def test_incomplete_or_unsafe_report_fails_even_at_threshold(report, field):
 )
 async def test_live_orchestration_protects_source(monkeypatch, report, change):
     bridge = report["bridge"]
+    bridge["bridge_version"] = rebuild.__version__
     if change == "version":
         bridge["bridge_version"] = "0.7.0"
     results = [group["result"] for group in report["groups"]]
@@ -153,7 +154,7 @@ async def test_live_orchestration_protects_source(monkeypatch, report, change):
             action, params = args["action"], args["params"]
             calls.append((tool, action))
             if tool == "status":
-                result = {"bridge": bridge}
+                result = {"bridge": bridge, "server_version": rebuild.__version__}
             elif tool == "document":
                 result = {"documents": [{"document_id": doc} for doc in documents]}
             elif action == "check":
@@ -173,7 +174,7 @@ async def test_live_orchestration_protects_source(monkeypatch, report, change):
         yield Session()
 
     monkeypatch.setattr(rebuild, "client", mock_client)
-    monkeypatch.setattr(rebuild, "version", lambda _: "0.8.0")
+    monkeypatch.setattr(rebuild, "version", lambda _: rebuild.__version__)
     evidence = {"groups": []}
     await rebuild.collect(evidence)
     runs = calls.count(("robustness_test", "run"))
@@ -186,7 +187,7 @@ async def test_live_orchestration_protects_source(monkeypatch, report, change):
             ("robustness_test", "check"),
         ]
         assert runs == (2 if change in (None, "partial") else 1)
-    result = rebuild.evaluate(evidence)
+    result = rebuild.evaluate(evidence, rebuild.__version__)
     assert result["passed"] == (change in (None, "partial"))
     if change == "partial":
         assert result["success_rate"] == 0.95
@@ -217,3 +218,21 @@ def test_existing_output_fails_before_live_collection(monkeypatch, tmp_path):
     with pytest.raises(SystemExit, match="2"):
         rebuild.main()
     assert output.read_text(encoding="utf-8") == "existing report"
+
+
+def test_existing_duplicate_links_must_keep_exact_multiplicity(report):
+    for group in report["groups"]:
+        for key in ("open_before", "open_after"):
+            group[key].extend(["bridge:bolt:copy"] * 2)
+    assert rebuild.evaluate(report)["passed"]
+    report["groups"][-1]["open_after"].pop()
+    assert not rebuild.evaluate(report)["passed"]
+
+
+def test_rebuild_rejects_renamed_source_even_if_count_increases(report):
+    group = report["groups"][-1]
+    doc = group["result"]["document_id"]
+    duplicate = "bridge:source:renamed"
+    group["open_after"][group["open_after"].index(doc)] = duplicate
+    group["result"]["document_id"] = duplicate
+    assert not rebuild.evaluate(report)["passed"]

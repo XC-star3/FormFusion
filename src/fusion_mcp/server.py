@@ -1,11 +1,13 @@
 import json
 import uuid
 import weakref
+from functools import lru_cache
 
 from mcp import types as mt
 from mcp.server.lowlevel import Server
 
 from . import __version__
+from .backends import NotStarted
 from .catalog import (
     DATA_SPECS,
     DESIGN_FLAGS,
@@ -18,7 +20,7 @@ from .catalog import (
     SPECS,
 )
 from .dfm import Review
-from .engine import Engine, UnknownOutcome
+from .engine import Engine, Rejected, UnknownOutcome
 from .engineering import schema as engineering_schema
 from .knowledge import entries, read
 from .mechanics import Mechanics
@@ -45,7 +47,8 @@ EXTRA = {
     "assembly_constraint": "Plan Fusion UI constraints only. No CAD changes. Align offset in mm, angle in deg.",
     "external_component": "Linked Fusion design insert, replace or update. Check reference versions and shared impact first.",
     "edit_in_place": "Read current edit target and external reference for manual Edit In Place. Does not start an edit.",
-    "bom": "Count occurrences by definition. Leaf components by default. Optional direct body materials and mass in kg.",
+    "bom": "Count by definition. Optional exact subassembly path, depth and purchase part numbers. Pages cover grouped items.",
+    "task": "Shared reads. Only owner can cancel. Reconnect with takeover and the single-use token from background submission.",
     "fastener": "Place linked fasteners from one supplied library design file at distinct xyz offsets (mm). Does not infer sizing.",
     "motion_link": "Link two revolute or slider joints with positive travel amounts in deg or mm. Use reverse to change direction.",
     "rigid_group": "Lock relative positions of already positioned occurrences. Child inclusion defaults to false.",
@@ -141,10 +144,30 @@ def design_hints():
     return kinds
 
 
-def definitions(mode):
+def _lean(schema):
+    # Remove generated display titles only. Keep constraints, $refs and defaults.
+    if isinstance(schema, dict):
+        return {
+            k: _lean(v)
+            for k, v in schema.items()
+            if k != "title" or not isinstance(v, str)
+        }
+    if isinstance(schema, list):
+        return [_lean(v) for v in schema]
+    return schema
+
+
+@lru_cache(maxsize=128)
+def _full_schema(name):
+    return definitions("full", name)[0].inputSchema
+
+
+def definitions(mode, only=None):
     out = []
     design_fields = design_hints()
     for t, actions in OPS.items():
+        if only and t != only:
+            continue
         if mode == "compact" and t not in {
             "status",
             "capabilities",
@@ -192,6 +215,7 @@ def definitions(mode):
                 "file_id",
                 "snapshot_id",
                 "task_id",
+                "takeover_token",
                 "operation_type",
                 "intent",
                 "channel",
@@ -242,6 +266,20 @@ def definitions(mode):
                 k: design_fields.get(k, {"type": "string", "minLength": 1})
                 for k in sorted(fields)
             }
+        if t == "bom":
+            hints.update(
+                diagnostics={"type": "boolean"},
+                purchase_boundaries={
+                    "type": "array",
+                    "items": {"type": "string", "minLength": 1},
+                    "minItems": 1,
+                    "maxItems": 256,
+                    "uniqueItems": True,
+                },
+                max_depth={"type": "integer", "minimum": 1, "maximum": 64},
+                page_start={"type": "integer", "minimum": 0, "maximum": 10**7},
+                limit={"type": "integer", "minimum": 1, "maximum": 100},
+            )
         if t in ("snapshot", "compare", "inspect"):
             extra = (
                 []
@@ -348,6 +386,11 @@ def definitions(mode):
             + SPECS[t]
             + (" Optional: " + options if options else "")
         )
+        if mode == "standard":
+            schema = _lean(schema)
+            schema["properties"]["params"].pop("description", None)
+            schema["properties"]["document_id"].pop("description", None)
+            desc = desc.replace(" Actions and params: ", " ")
         out.append(mt.Tool(name="fusion_" + t, description=desc, inputSchema=schema))
     if mode == "compact":
         out.append(
@@ -377,7 +420,7 @@ def create(cfg):
     app = Server(
         "fusion-design",
         version=__version__,
-        instructions="FormFusion for Autodesk Fusion. Use fusion_status then fusion_capabilities. Existing-design writes need document_id. Units mm/deg. Check geometry after changes. Read fusion_knowledge SKILL.md for workflow.",
+        instructions="FormFusion for Autodesk Fusion. Use fusion_status then fusion_capabilities. Existing-design writes need document_id. Units mm/deg. ? marks optional params. Check geometry after changes. Read fusion_knowledge SKILL.md for workflow.",
     )
     engine = Engine(cfg)
     sessions = weakref.WeakKeyDictionary()
@@ -405,10 +448,8 @@ def create(cfg):
                 and arguments.get("params", {}).get("detail")
                 and set(arguments["params"]) & {"group", "tool"}
             ):
-                for tool in definitions("full"):
-                    short = tool.name.removeprefix("fusion_")
-                    if short in data["operations"]:
-                        data["operations"][short]["schema"] = tool.inputSchema
+                for short, entry in data["operations"].items():
+                    entry["schema"] = _full_schema(short)
             if t in ("compare", "visual_review"):
                 images.extend(
                     mt.ImageContent(type="image", data=png, mimeType="image/png")
@@ -445,6 +486,10 @@ def create(cfg):
                 "type": type(exc).__name__,
                 "outcome": "unknown"
                 if isinstance(exc, UnknownOutcome)
+                else "not_started"
+                if isinstance(exc, NotStarted)
+                else "rejected"
+                if isinstance(exc, (Rejected, PermissionError))
                 else "inspect_before_retry",
             }
         return mt.CallToolResult(

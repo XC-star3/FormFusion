@@ -1,4 +1,4 @@
-"""Opt-in v0.8.0 acceptance on a fresh, unsaved Fusion mounting plate."""
+"""Opt-in current-version acceptance on a fresh, unsaved Fusion mounting plate."""
 
 import argparse
 import asyncio
@@ -9,6 +9,7 @@ import struct
 import uuid
 from pathlib import Path
 
+from fusion_mcp import __version__
 from fusion_mcp.config import ROOT
 from fusion_mcp.feedback import stable
 
@@ -18,7 +19,7 @@ else:
     from live import client, invoke
 
 
-BRIDGE_VERSION = "0.8.0"
+BRIDGE_VERSION = __version__
 FEATURES = ("assembly_overview", "plate_recipe", "snapshot_summary")
 ORIGINAL = {"plate_length": 120, "plate_thickness": 8, "hole_diameter": 6}
 EDITED = {"plate_length": 160, "plate_thickness": 10, "hole_diameter": 8}
@@ -42,7 +43,7 @@ async def expect_error(session, tool, action, expected, document_id=None):
         raise RuntimeError(f"{tool}.{action} did not report {expected!r}: {message!r}")
 
 
-def require_bridge(status):
+def require_bridge(status, expected_bridge=BRIDGE_VERSION):
     if status.get("server_version") != BRIDGE_VERSION:
         raise RuntimeError(
             f"Expected MCP server {BRIDGE_VERSION}, reconnect the client"
@@ -51,8 +52,8 @@ def require_bridge(status):
     if not bridge:
         raise RuntimeError("FusionDesignBridge is not connected")
     version = bridge.get("bridge_version")
-    if version != BRIDGE_VERSION:
-        raise RuntimeError(f"Expected Bridge {BRIDGE_VERSION}, got {version!r}")
+    if version != expected_bridge:
+        raise RuntimeError(f"Expected Bridge {expected_bridge}, got {version!r}")
     missing = [key for key in FEATURES if bridge.get(key) != 1]
     if "visual_review" not in bridge.get("handlers", []):
         missing.append("visual_review")
@@ -272,7 +273,7 @@ async def capture_focus(session, doc, token, output_dir):
     write_png(output_dir / "plate-focused.png", base64.b64decode(images[0].data))
 
 
-async def smoke(*, use_http=False):
+async def smoke(*, use_http=False, expected_bridge=BRIDGE_VERSION):
     plate = json.loads(
         (ROOT / "skills/fusion-design/examples/mounting-plate.json").read_text(
             encoding="utf8"
@@ -281,8 +282,8 @@ async def smoke(*, use_http=False):
     run_id = uuid.uuid4().hex
     output_dir = ROOT / ".local" / f"v080-smoke-{run_id[:8]}"
     async with client() as primary, client(use_http) as secondary:
-        bridge = require_bridge(await invoke(primary, "status", "get"))
-        require_bridge(await invoke(secondary, "status", "get"))
+        bridge = require_bridge(await invoke(primary, "status", "get"), expected_bridge)
+        require_bridge(await invoke(secondary, "status", "get"), expected_bridge)
         documents = await invoke(primary, "document", "list")
         if isinstance(documents, dict):
             documents = documents["documents"]
@@ -393,9 +394,15 @@ def main():
     parser.add_argument(
         "--output", type=Path, help="Write the JSON report to a new file"
     )
+    parser.add_argument(
+        "--bridge-version", choices=(BRIDGE_VERSION, "0.8.0"), default=BRIDGE_VERSION
+    )
     args = parser.parse_args()
     if args.output is None:
-        report = json.dumps(asyncio.run(smoke(use_http=args.http)), indent=2)
+        report = json.dumps(
+            asyncio.run(smoke(use_http=args.http, expected_bridge=args.bridge_version)),
+            indent=2,
+        )
     else:
         try:
             args.output.parent.mkdir(parents=True, exist_ok=True)
@@ -404,7 +411,12 @@ def main():
             parser.exit(2, f"Cannot create report file {args.output}: {exc}\n")
         try:
             with output:
-                report = json.dumps(asyncio.run(smoke(use_http=args.http)), indent=2)
+                report = json.dumps(
+                    asyncio.run(
+                        smoke(use_http=args.http, expected_bridge=args.bridge_version)
+                    ),
+                    indent=2,
+                )
                 output.write(report + "\n")
         except BaseException:
             args.output.unlink(missing_ok=True)

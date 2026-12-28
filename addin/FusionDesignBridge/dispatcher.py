@@ -12,6 +12,12 @@ from .handlers import plate as plate_handler
 from .handlers import sketch as sk
 from .services.references import Context, require
 
+BRIDGE_VERSION = json.loads(
+    Path(__file__)
+    .with_name("FusionDesignBridge.manifest")
+    .read_text(encoding="utf-8-sig")
+)["version"]
+
 HANDLERS = {
     "assembly_place": engineering.assembly_place,
     "project_asset": data.project_asset,
@@ -98,7 +104,8 @@ def execute(tool, action, params, document_id=None):
             "ground_to_parent": True,
             "document_id": current,
             "handlers": sorted(HANDLERS),
-            "bridge_version": "0.8.0",
+            "bridge_version": BRIDGE_VERSION,
+            "bom_scope": 1,
         }
     if (tool, action) == ("segment", "run"):
         return segments.run(params, document_id, execute)

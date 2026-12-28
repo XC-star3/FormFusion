@@ -306,7 +306,15 @@ Bridge 0.7.0 的 `component.list`、`inspect.summary` 和 `design_audit.inspect`
 
 ### fusion_bom
 
-`list ?include_assemblies ?materials`
+`list ?include_assemblies ?materials ?purchase_boundaries ?subassembly ?max_depth ?page_start ?limit ?diagnostics`
+
+大型装配先传 `purchase_boundaries`，内容是互不重复的采购料号（最多 256 个）。定义没有料号时才使用组件名。采购单元计数一次，跳过内部结构，`body_count` 为 null。Bridge 0.8.0 已支持该功能。查询 `fusion_capabilities.list` 的 bom 条目，`purchase_boundaries` 与 `scoped` 分别表示采购边界与范围查询可用。
+
+Bridge 0.8.1 支持用 `subassembly` 指定完整实例路径，读取其下级。第一层深度为 1，`max_depth` 可设 1–64。到达深度限制的装配列在 `truncated_assemblies`，需要看到这些定义时同时传 `include_assemblies=true`。根实体数仍指当前文档。按定义完成汇总后再分页，`limit` 为 1–100，启用分页后默认每页 25 项。将 `next_start` 用作下次 `page_start`，直到 null。分页限制输出和材料计算量，每页重新遍历指定范围，读取期间不要改动设计。诊断项列出遍历实例数、定义数、采购件数及枚举、汇总、材料和总耗时（ms）。
+
+```json
+{"name":"fusion_bom","arguments":{"action":"list","document_id":"<活动文档 ID>","params":{"include_assemblies":true,"purchase_boundaries":["Motor-A"],"max_depth":2,"limit":25,"diagnostics":true}}}
+```
 
 ### fusion_fastener
 
@@ -504,11 +512,19 @@ Additional options — negative participants
 
 ### fusion_task
 
-`get task_id` · `cancel task_id` · `list`
+`get task_id` · `cancel task_id` · `list` · `takeover task_id takeover_token`
+
+同一用户目录的会话共享只读进度。仅当前控制会话可取消。后台提交时返回单次 `takeover_token`，接管后立即换发，旧令牌失效。令牌不在 list/get 中返回，请勿写入共享日志。重连后要接管正在执行的任务，向 `takeover` 传任务 ID 和上次收到的令牌。已请求取消、已结束、旧版无令牌的任务不可接管。重启所有旧版服务后权限约束才覆盖全部客户端。
+
+`cancel_requested` 表示收到请求，`cancellation` 记录会话和时间。已进入 Fusion 的操作可能继续完成。工作进程退出后，读取新版未完成记录时会检查独占锁，已失去工作进程的任务转为 `unknown`。结合 `last_done`、`step` 和实际模型判断进度，不自动重放。
+
+错误字段 `outcome` 中，`rejected` 表示预检或权限被拒，`not_started` 表示请求未进入 Fusion 执行阶段，`unknown` 表示无法确认执行结果。复合任务看整体 state 与最后一条请求的 `last_request_outcome`，单步未开始不能证明此前的写入未发生。
 
 ### fusion_snapshot
 
 `take ?view ?width ?height ?measure` · `get snapshot_id ?sections`
+
+`get` 和显式传入两份快照 ID 的 `compare` 在本地完成，无需等待建模锁。Bridge 离线时，compare 的能力条目包含 `requires=["after"]`。省略 after 的实时比较和新建快照仍需要 Bridge。
 
 ### fusion_compare
 

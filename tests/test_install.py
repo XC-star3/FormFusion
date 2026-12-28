@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from fusion_mcp import __version__
 from fusion_mcp.config import ROOT
 
 
@@ -64,7 +65,7 @@ def test_conflict(cli):
     assert (deploy.SKILL / "SKILL.md").read_text() == "custom"
 
 
-@pytest.mark.parametrize("running", ["0.7.0", "0.8.0", None])
+@pytest.mark.parametrize("running", ["0.7.0", __version__, None])
 async def test_doctor_distinguishes_running_bridge_from_manifest(
     cli, running, monkeypatch, capsys
 ):
@@ -80,7 +81,7 @@ async def test_doctor_distinguishes_running_bridge_from_manifest(
     monkeypatch.setattr(doctor.Engine, "status", status)
     await doctor.check()
     out = capsys.readouterr().out
-    assert "FormFusion server: 0.8.0 Installed Bridge: 0.8.0" in out
+    assert f"FormFusion server: {__version__} Installed Bridge: {__version__}" in out
     assert ("Bridge version mismatch" in out) == (running == "0.7.0")
     assert ("modal dialog" in out) == (running is None)
     if running:

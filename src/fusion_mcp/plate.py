@@ -151,7 +151,7 @@ def verify_plate(plan, body, faces):
     }
 
 
-async def build_plate(runner, p, prefix="plate"):
+async def build_plate(runner, p, prefix="plate", *, parameters=None):
     seq = 0
 
     def row(tool, action, args):
@@ -159,16 +159,10 @@ async def build_plate(runner, p, prefix="plate"):
         seq += 1
         return (f"{prefix}.{seq}.{tool}.{action}", tool, action, args)
 
-    parameters = await runner.run(
-        [
-            row(
-                "parameters",
-                "list",
-                {"component": p["component"]} if "component" in p else {},
-            )
-        ]
-    )
-    plan = plan_plate(p, parameters_mm(parameters[0]))
+    if parameters is None:
+        scope = {"component": p["component"]} if "component" in p else {}
+        (parameters,) = await runner.run([row("parameters", "list", scope)])
+    plan = plan_plate(p, parameters_mm(parameters))
     if runner.plate_recipe:
         return await runner.run_plate(p, plan, prefix)
 

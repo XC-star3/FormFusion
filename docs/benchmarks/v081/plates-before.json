@@ -1,0 +1,111 @@
+{
+  "completed": true,
+  "versions": [
+    "0.6.0",
+    "0.8.1"
+  ],
+  "fusion": "2707.1.38",
+  "bridge": "0.8.0",
+  "compact_bridge": true,
+  "samples": [
+    [
+      {
+        "ms": 1425.5,
+        "mcp_calls": 1,
+        "bridge_requests": 25,
+        "response_bytes": 2412
+      },
+      {
+        "ms": 1152.48,
+        "mcp_calls": 1,
+        "bridge_requests": 25,
+        "response_bytes": 2412
+      },
+      {
+        "ms": 1185.88,
+        "mcp_calls": 1,
+        "bridge_requests": 25,
+        "response_bytes": 2412
+      },
+      {
+        "ms": 1218.31,
+        "mcp_calls": 1,
+        "bridge_requests": 25,
+        "response_bytes": 2411
+      },
+      {
+        "ms": 1248.67,
+        "mcp_calls": 1,
+        "bridge_requests": 25,
+        "response_bytes": 2412
+      },
+      {
+        "ms": 1397.35,
+        "mcp_calls": 1,
+        "bridge_requests": 25,
+        "response_bytes": 2408
+      }
+    ],
+    [
+      {
+        "ms": 833.71,
+        "mcp_calls": 1,
+        "bridge_requests": 7,
+        "response_bytes": 2236
+      },
+      {
+        "ms": 870.75,
+        "mcp_calls": 1,
+        "bridge_requests": 7,
+        "response_bytes": 2236
+      },
+      {
+        "ms": 784.24,
+        "mcp_calls": 1,
+        "bridge_requests": 7,
+        "response_bytes": 2236
+      },
+      {
+        "ms": 857.49,
+        "mcp_calls": 1,
+        "bridge_requests": 7,
+        "response_bytes": 2235
+      },
+      {
+        "ms": 991.03,
+        "mcp_calls": 1,
+        "bridge_requests": 7,
+        "response_bytes": 2236
+      },
+      {
+        "ms": 859.47,
+        "mcp_calls": 1,
+        "bridge_requests": 7,
+        "response_bytes": 2236
+      }
+    ]
+  ],
+  "excluded_first_pair": true,
+  "geometry_verified": true,
+  "attempts": 12,
+  "failures": 0,
+  "failure_rate": 0.0,
+  "baseline": {
+    "ms": 1218.31,
+    "p50_ms": 1218.31,
+    "p95_ms": 1397.35,
+    "p99_ms": 1397.35
+  },
+  "current": {
+    "ms": 859.47,
+    "p50_ms": 859.47,
+    "p95_ms": 991.03,
+    "p99_ms": 991.03
+  },
+  "reduction_pct": {
+    "ms": 29.45,
+    "p50_ms": 29.45,
+    "p95_ms": 29.08,
+    "p99_ms": 29.08
+  }
+}

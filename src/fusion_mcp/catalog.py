@@ -73,7 +73,7 @@ DESIGN_SPECS = {
     "motion_link": "list|create first second value_one value_two ?reverse ?name",
     "assembly_constraint": "plan first second constraints",
     "edit_in_place": "get occurrence",
-    "bom": "list ?include_assemblies ?materials",
+    "bom": "list ?include_assemblies ?materials ?purchase_boundaries ?subassembly ?max_depth ?page_start ?limit ?diagnostics",
     "fastener": "insert file_id offsets",
 }
 DESIGN_TOOLS = set(DESIGN_SPECS)
@@ -125,7 +125,7 @@ SPECS = {
     "capture": "get ?width ?height ?view",
     "export": "step path ?target|stl path ?target|3mf path ?target|f3d path ?target|dxf path sketch",
     "batch": "run steps ?parameters ?units ?version ?name ?background ?intent ?review ?strict ?exceptions|check steps ?parameters ?units ?version ?name ?background ?intent ?review ?strict ?exceptions",
-    "task": "get task_id|cancel task_id|list",
+    "task": "get task_id|cancel task_id|list|takeover task_id takeover_token",
     "snapshot": "take ?view ?width ?height ?measure|get snapshot_id ?sections",
     "compare": "diff before ?after|delta before ?after ?images ?sections",
     "plate": "create length width thickness ?hole_margin ?hole_diameter ?corner_radius ?name|verify body length width thickness ?hole_margin ?hole_diameter ?corner_radius",
@@ -354,6 +354,33 @@ def validate(t, a, p):
         allowed.add("name")
     if set(p) - allowed:
         raise ValueError(f"Unknown fields {sorted(set(p) - allowed)}")
+    if t == "task":
+        for key, value in p.items():
+            if not isinstance(value, str) or not value.strip() or len(value) > 128:
+                raise ValueError("Invalid " + key)
+    if t == "bom":
+        for key, lo, hi in (
+            ("page_start", 0, 10**7),
+            ("limit", 1, 100),
+            ("max_depth", 1, 64),
+        ):
+            if key in p and (type(p[key]) is not int or not lo <= p[key] <= hi):
+                raise ValueError("Invalid " + key)
+        if "diagnostics" in p and type(p["diagnostics"]) is not bool:
+            raise ValueError("diagnostics must be boolean")
+        if "subassembly" in p and (
+            not isinstance(p["subassembly"], str) or not p["subassembly"].strip()
+        ):
+            raise ValueError("Expected an exact subassembly path")
+        if "purchase_boundaries" in p:
+            names = p["purchase_boundaries"]
+            if (
+                not isinstance(names, list)
+                or not 1 <= len(names) <= 256
+                or not all(isinstance(n, str) and n.strip() for n in names)
+                or len(set(names)) != len(names)
+            ):
+                raise ValueError("Expected distinct purchase part numbers")
     if t in ENGINEERING_SPECS:
         from .engineering import check_input
 

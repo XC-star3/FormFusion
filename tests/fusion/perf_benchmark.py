@@ -307,7 +307,17 @@ async def plate(session, metrics, job):
         mcp_calls=1,
         bridge_requests=len(rows),
         response_bytes=len(text.encode()),
+        **phase_totals(rows),
     )
+
+
+def phase_totals(rows):
+    # Never interpret missing timing evidence as zero. Recompute is nested in API time.
+    return {
+        name: round(sum(row[name] for row in rows), 3)
+        for name in ("queue_ms", "api_ms")
+        if rows and all(name in row for row in rows)
+    }
 
 
 def plate_summary(group):
@@ -324,6 +334,8 @@ def reductions(baseline, candidate):
 
 
 async def run(args, report):
+    from fusion_mcp import __version__
+
     for target in (args.document_id, args.snapshot):
         if target is not None and not target.strip():
             raise ValueError("A nonempty Bridge document ID is required")
@@ -351,14 +363,20 @@ async def run(args, report):
             client(ROOT, files[1], profile) as new,
         ):
             sessions = [old[0], new[0]]
-            if (old[1], new[1]) != ("0.6.0", "0.8.0"):
-                raise RuntimeError("Expected v0.6.0 baseline and v0.8.0 candidate")
+            if (old[1], new[1]) != ("0.6.0", __version__):
+                raise RuntimeError(
+                    f"Expected v0.6.0 baseline and v{__version__} candidate"
+                )
             status = [(await invoke(s, "status", "get"))[0] for s in sessions]
             bridge = status[1]["bridge"]
+            expected_bridge = args.bridge_version or new[1]
             if not bridge or any(
-                (s.get("bridge") or {}).get("bridge_version") != new[1] for s in status
+                (s.get("bridge") or {}).get("bridge_version") != expected_bridge
+                for s in status
             ):
-                raise RuntimeError("Both sessions must be connected to Bridge 0.8.0")
+                raise RuntimeError(
+                    f"Both sessions must be connected to Bridge {expected_bridge}"
+                )
             if args.plates and bridge.get("plate_recipe") != 1:
                 raise RuntimeError(
                     "Reload FusionDesignBridge before the plate benchmark"
@@ -498,6 +516,11 @@ if __name__ == "__main__":
         parser.add_argument("--repeats", type=int, choices=range(1, 11), default=5)
         parser.add_argument(
             "--output", type=Path, help="New JSON file, including on failure"
+        )
+        parser.add_argument(
+            "--bridge-version",
+            choices=["0.8.0"],
+            help="Explicitly test compatibility with Bridge 0.8.0",
         )
         args = parser.parse_args()
         print(json.dumps(collect(args), indent=2, allow_nan=False))

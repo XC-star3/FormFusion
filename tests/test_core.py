@@ -183,7 +183,7 @@ async def test_partial_and_cancel(service):
     }
     _, job = await service.invoke("batch", args, "a")
     await asyncio.wait_for(entered.wait(), 1)
-    service.task("cancel", job)
+    service.task("cancel", job, "a")
     resume.set()
     await asyncio.gather(*service.jobs)
     assert service.task("get", job)["state"] == "cancelled"

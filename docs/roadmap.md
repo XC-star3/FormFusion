@@ -6,7 +6,7 @@
 
 FormFusion 以 Fusion 为主设计环境。项目范围既包括 Fusion 原生建模，也包括接收外部设计、向专业工具交付模型，以及把反馈落实到 Fusion 主模型。
 
-当前版本为 **v0.8.0**。详见[更新记录](../CHANGELOG.md)。后续计划按验收结果推进，版本号暂定。
+已提交版本为 **v0.8.0**，当前候选版为 **v0.8.1**。详见[更新记录](../CHANGELOG.md)。后续计划按验收结果推进，版本号暂定。
 
 ## 如何衡量进展
 
@@ -26,6 +26,7 @@ FormFusion 以 Fusion 为主设计环境。项目范围既包括 Fusion 原生�
 | v0.6.0 已交付 | 意图驱动设计、参数骨架、分布式装配、结构设计、传动与轻量化 | 离线复算机构案例，审查组件归属，在隔离文档实测骨架与改参恢复。新增装配接口的实机覆盖见[测试报告](test-report.md) |
 | v0.7.0 已交付 | 装配计划、严格归属、受控修复、姿态采样、多视图和源端分区读取 | [独立机械臂工程](test-report.md#a5-review)验证外部实例复用、原生特征、关节及 BOM |
 | v0.8.0 已交付 | 实机基础测试、版本诊断、参数化安装板回归、性能门槛和故障路径 | [实机记录](test-report.md#perf-080)覆盖四孔板、改参恢复及 120 实例阵列。R3 机械臂重画完成后另行验收 |
+| v0.8.1 候选版 | 任务控制、离线快照、超时语义、范围 BOM 与工具定义精简 | [兼容性复测](test-report.md#perf-081)已完成，待同版 Bridge 验证和耗时复核 |
 | 后续 · 跨软件协作 | 围绕同一版 Fusion 设计组织文件交接，按需对接外部 Skill 或 MCP | 逐项记录 Fusion 导出、接收端读取、下游结果和反馈回验，标出未验证的环节 |
 | 后续 · 多客户端接续 | 将写入绑定到会话与目标文档，重连后重新识别目标 | 客户端 A 建模、B 修改、A 复核。竞争写入、断线和人工切换文档时不误写、不重复提交 |
 
@@ -65,7 +66,7 @@ FormFusion 以 Fusion 为主设计环境。项目范围既包括 Fusion 原生�
 
 **FormFusion aims to offer the most complete feature set, strongest engineering design capabilities and broadest AI compatibility of any MCP + Skill system in the Autodesk Fusion ecosystem.**
 
-The [current version](../CHANGELOG.md) is **v0.8.0**. Future milestones are proposals. Track coverage by Fusion version and backend, verify editable design intent after parameter changes, and distinguish live AI clients from SDK and configuration tests.
+The [latest committed version](../CHANGELOG.md) is **v0.8.0**. The **v0.8.1** candidate adds task handoff, local snapshot access and scoped BOM reads. See [pending checks](test-report.md#perf-081). Future milestones are proposals. Track coverage by Fusion version and backend, verify editable design intent after parameter changes, and distinguish live AI clients from SDK and configuration tests.
 
 | Stage | Acceptance criteria |
 |---|---|

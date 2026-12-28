@@ -6,10 +6,12 @@ import json
 import math
 import sys
 import uuid
+from collections import Counter
 from contextlib import ExitStack
 from importlib.metadata import version
 from pathlib import Path
 
+from fusion_mcp import __version__
 from fusion_mcp.config import ROOT
 
 if __package__:
@@ -17,7 +19,7 @@ if __package__:
 else:
     from live import client, invoke
 
-VERSION = "0.8.0"
+ARCHIVE_VERSION = "0.8.0"
 RATE_LIMIT = 0.95
 TRIAL_VALUES = {
     "plate_length": (90, 105, 135, 150, 175),
@@ -115,17 +117,20 @@ def evaluate_group(group, expected_cases, job):
     doc = result.get("document_id")
     document_ids = (before, after)
     valid_lists = all(
-        isinstance(ids, list)
-        and all(isinstance(value, str) and value for value in ids)
-        and len(ids) == len(set(ids))
+        isinstance(ids, list) and all(isinstance(value, str) and value for value in ids)
         for ids in document_ids
     )
     if (
         not isinstance(doc, str)
         or not doc
         or not valid_lists
-        or doc in before
-        or set(after) != set(before) | {doc}
+        or not doc.startswith("bridge:")
+        or len(doc.split(":", 2)) != 3
+        or not doc.split(":", 2)[1]
+        # Linked designs may expose several occurrences with identical IDs.
+        # Require one fresh creation ID and exact multiplicity for every old ID.
+        or any(old.split(":", 2)[:2] == doc.split(":", 2)[:2] for old in before)
+        or Counter(after) != Counter([*before, doc])
     ):
         failures.append("Could not verify isolation in one new test document")
 
@@ -186,25 +191,28 @@ def evaluate_group(group, expected_cases, job):
     return {"samples": samples, "failures": failures}
 
 
-def bridge_ready(bridge):
+def bridge_ready(bridge, candidate):
     return (
         isinstance(bridge, dict)
-        and bridge.get("bridge_version") == VERSION
+        and bridge.get("bridge_version") == candidate
         and bridge.get("plate_recipe") == 1
         and isinstance(bridge.get("version"), str)
         and bool(bridge["version"].strip())
     )
 
 
-def evaluate(report):
+def evaluate(report, candidate=ARCHIVE_VERSION, expected_bridge=None):
+    expected_bridge = expected_bridge or candidate
     job = plate_job()
     expected_groups = trial_groups(job)
     sample_count = sum(map(len, expected_groups))
     failures = []
-    if report.get("mcp_version") != VERSION:
-        failures.append("Expected the v0.8.0 MCP server")
-    if not bridge_ready(report.get("bridge")):
-        failures.append("Expected a connected v0.8.0 Bridge with plate recipe support")
+    if report.get("mcp_version") != candidate:
+        failures.append(f"Expected the v{candidate} MCP server")
+    if not bridge_ready(report.get("bridge"), expected_bridge):
+        failures.append(
+            f"Expected a connected v{expected_bridge} Bridge with plate recipe support"
+        )
     if report.get("error"):
         failures.append(report["error"])
     groups = report.get("groups", [])
@@ -268,14 +276,16 @@ async def run_trials(session, job, cases):
     raise RuntimeError(payload.get("error") or "Missing structured rebuild result")
 
 
-async def collect(report):
+async def collect(report, expected_bridge=__version__):
     report["mcp_version"] = version("fusion-design-mcp")
-    if report["mcp_version"] != VERSION:
+    if report["mcp_version"] != __version__:
         return
     async with client() as session:
         status = await invoke(session, "status", "get")
         report["bridge"] = status.get("bridge")
-        if not bridge_ready(report["bridge"]):
+        if status.get("server_version") != __version__ or not bridge_ready(
+            report["bridge"], expected_bridge
+        ):
             return
         job = plate_job()
         case_groups = trial_groups(job)
@@ -315,7 +325,15 @@ def main():
     parser.add_argument(
         "--output", type=Path, help="Write the JSON report to this new file"
     )
+    parser.add_argument(
+        "--current",
+        action="store_true",
+        help="Reevaluate a current-version report instead of a v0.8.0 archive",
+    )
+    parser.add_argument("--bridge-version", choices=(__version__, ARCHIVE_VERSION))
     args = parser.parse_args()
+    if args.from_report and not args.current and args.bridge_version:
+        parser.error("Use --current for mixed-version compatibility checks")
     output = args.output
     if args.live and output is None:
         output = ROOT / ".local" / f"v080-rebuild-{uuid.uuid4().hex[:8]}.json"
@@ -332,10 +350,14 @@ def main():
         else:
             report = {"groups": []}
             try:
-                asyncio.run(collect(report))
+                asyncio.run(collect(report, args.bridge_version or __version__))
             except Exception as error:
                 report["error"] = f"Collection stopped: {error}"
-        report["gate"] = evaluate(report)
+        report["gate"] = evaluate(
+            report,
+            __version__ if args.live or args.current else ARCHIVE_VERSION,
+            args.bridge_version,
+        )
         serialized = json.dumps(report, indent=2, allow_nan=False) + "\n"
         if stream is not None:
             stream.write(serialized)

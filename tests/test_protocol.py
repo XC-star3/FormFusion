@@ -13,7 +13,7 @@ from mcp.client.stdio import stdio_client
 from mcp.client.streamable_http import streamable_http_client
 from mcp.server.fastmcp import FastMCP
 
-from fusion_mcp import config, engine
+from fusion_mcp import __version__, config, engine
 from fusion_mcp.__main__ import http_app
 from fusion_mcp.backends import Native, Unavailable
 from fusion_mcp.server import create
@@ -22,7 +22,7 @@ from fusion_mcp.server import create
 async def contract(r, w):
     async with ClientSession(r, w) as s:
         init = await s.initialize()
-        assert init.serverInfo.version == "0.8.0"
+        assert init.serverInfo.version == __version__
         names = {t.name for t in (await s.list_tools()).tools}
         assert {"fusion_batch", "fusion_knowledge", "fusion_status"} <= names
         plan = await s.call_tool(
@@ -351,3 +351,95 @@ async def test_native_discovery_reconnect():
                     await native.call("read", {"bad": True})
             finally:
                 await native.close()
+
+
+async def test_http_task_ownership_and_busy_feedback(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "HOME", tmp_path)
+    monkeypatch.setattr(engine, "HOME", tmp_path)
+    secret = "q" * 40
+    (tmp_path / "http.json").write_text(json.dumps({"secret": secret}))
+    cfg = config.Settings(
+        http_port=unused(), backend="bridge", segment_size=1, timeout=0.3
+    )
+    app, core = create(cfg)
+    started, release = asyncio.Event(), asyncio.Event()
+
+    async def handler(t, a, p, doc=None):
+        if t == "document":
+            return {"document_id": "bridge:test"}
+        if t == "sketch":
+            started.set()
+            await release.wait()
+            return {"token": "s"}
+        if t == "status":
+            return {"document_id": "bridge:test", "handlers": []}
+        raise AssertionError(t)
+
+    core.bridge.call = handler
+    key = engine.uid()
+    engine.save("snapshots", key, dict(document_id="bridge:test", parameters=[]))
+    url = f"http://127.0.0.1:{cfg.http_port}/mcp"
+
+    @asynccontextmanager
+    async def session():
+        async with (
+            httpx.AsyncClient(
+                trust_env=False, headers={"Authorization": "Bearer " + secret}
+            ) as h,
+            streamable_http_client(url, http_client=h) as (r, w, _),
+            ClientSession(r, w) as client,
+        ):
+            await client.initialize()
+            yield client
+
+    async with (
+        serve(http_app(cfg, app, core), cfg.http_port),
+        session() as a,
+        session() as b,
+    ):
+        try:
+            job = await a.call_tool(
+                "fusion_batch",
+                dict(
+                    action="run",
+                    params=dict(
+                        background=True,
+                        steps=[
+                            {"operation": "sketch.create"},
+                            {"operation": "sketch.create"},
+                        ],
+                    ),
+                ),
+            )
+            assert not job.isError, job.structuredContent
+            task = job.structuredContent["result"]
+            await asyncio.wait_for(started.wait(), 2)
+            info = dict(task_id=task["task_id"])
+            cancel = dict(action="cancel", params=info)
+            blocked = await b.call_tool("fusion_task", cancel)
+            assert (
+                blocked.isError and blocked.structuredContent["outcome"] == "rejected"
+            )
+            local = await b.call_tool(
+                "fusion_snapshot", dict(action="get", params={"snapshot_id": key})
+            )
+            assert not local.isError
+            busy = await b.call_tool("fusion_validate", dict(action="check"))
+            assert busy.isError and busy.structuredContent["outcome"] == "not_started"
+            takeover = await b.call_tool(
+                "fusion_task",
+                dict(
+                    action="takeover",
+                    params=dict(info, takeover_token=task["takeover_token"]),
+                ),
+            )
+            assert not takeover.isError
+            assert (await a.call_tool("fusion_task", cancel)).isError
+            cancelled = await b.call_tool("fusion_task", cancel)
+            assert cancelled.structuredContent["result"]["cancel_requested"]
+            release.set()
+            await asyncio.gather(*core.jobs)
+            check = await a.call_tool("fusion_task", dict(action="get", params=info))
+            assert check.structuredContent["result"]["state"] == "cancelled"
+        finally:
+            release.set()

@@ -19,6 +19,10 @@ class Unavailable(Exception):
     pass
 
 
+class NotStarted(Unavailable):
+    """The requested operation did not enter Fusion's event handler."""
+
+
 class UnknownOutcome(Exception):
     pass
 
@@ -81,6 +85,8 @@ class Bridge:
                 )
             if not data["ok"]:
                 if data.get("type") == "Timeout":
+                    if data["error"] == "Not started":
+                        raise NotStarted(data["error"])
                     raise UnknownOutcome(data["error"])
                 raise ValueError(data["error"])
             return data["result"]

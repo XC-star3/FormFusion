@@ -1,0 +1,75 @@
+{
+  "completed": true,
+  "versions": [
+    "0.6.0",
+    "0.8.1"
+  ],
+  "fusion": "SDK fixture",
+  "bridge": "0.8.1",
+  "compact_bridge": true,
+  "attempts": 2,
+  "failures": 0,
+  "failure_rate": 0.0,
+  "tokenizer": "o200k_base",
+  "components": 120,
+  "joints": 12,
+  "equivalent": true,
+  "baseline": {
+    "mcp_calls": 2,
+    "bridge_requests": 2,
+    "response_bytes": 48873,
+    "response_tokens": 17510,
+    "timeline_rows": 480,
+    "repeated_timeline_rows": 240
+  },
+  "current": {
+    "mcp_calls": 1,
+    "bridge_requests": 1,
+    "response_bytes": 419,
+    "response_tokens": 125,
+    "timeline_rows": 240,
+    "repeated_timeline_rows": 0
+  },
+  "reduction_pct": {
+    "mcp_calls": 50.0,
+    "bridge_requests": 50.0,
+    "response_bytes": 99.14,
+    "response_tokens": 99.29,
+    "timeline_rows": 50.0,
+    "repeated_timeline_rows": 100.0
+  },
+  "snapshot": {
+    "attempts": 2,
+    "failures": 0,
+    "failure_rate": 0.0,
+    "scope": "Repeated timeline and parameter rows returned by Bridge",
+    "equivalent": true,
+    "timeline_count": 240,
+    "user_parameters": 12,
+    "model_parameters": 24,
+    "baseline": {
+      "mcp_calls": 1,
+      "response_bytes": 132,
+      "bridge_requests": 2,
+      "repeated_timeline_rows": 240,
+      "repeated_parameter_rows": 12,
+      "repeated_rows": 252
+    },
+    "current": {
+      "mcp_calls": 1,
+      "response_bytes": 124,
+      "bridge_requests": 1,
+      "repeated_timeline_rows": 0,
+      "repeated_parameter_rows": 0,
+      "repeated_rows": 0
+    },
+    "reduction_pct": {
+      "mcp_calls": 0.0,
+      "response_bytes": 6.06,
+      "bridge_requests": 50.0,
+      "repeated_timeline_rows": 100.0,
+      "repeated_parameter_rows": 100.0,
+      "repeated_rows": 100.0
+    }
+  }
+}

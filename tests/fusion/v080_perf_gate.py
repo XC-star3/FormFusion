@@ -47,13 +47,15 @@ def check_reduction(before, after, percent, label, failures):
         failures.append(f"{label} reduction must be at least {percent}%")
 
 
-def check_evidence(report, expected_attempts, failures):
+def check_evidence(report, expected_attempts, failures, candidate, expected_bridge):
     if report.get("completed") is not True:
         failures.append("completed must confirm a finished benchmark")
-    if report.get("versions") != ["0.6.0", "0.8.0"]:
-        failures.append("versions must identify baseline 0.6.0 and candidate 0.8.0")
-    if report.get("bridge") != "0.8.0":
-        failures.append("bridge must identify version 0.8.0")
+    if report.get("versions") != ["0.6.0", candidate]:
+        failures.append(
+            f"versions must identify baseline 0.6.0 and candidate {candidate}"
+        )
+    if report.get("bridge") != expected_bridge:
+        failures.append(f"bridge must identify version {expected_bridge}")
     fusion = report.get("fusion")
     if not isinstance(fusion, str) or not fusion.strip():
         failures.append("fusion version or fixture identifier is required")
@@ -98,7 +100,7 @@ def plate_samples(rows, group, failures):
     return times, requests
 
 
-def gate_plate(report):
+def gate_plate(report, candidate, expected_bridge):
     failures = []
     if report.get("excluded_first_pair") is not True:
         failures.append("excluded_first_pair must confirm a cold pair was excluded")
@@ -114,7 +116,7 @@ def gate_plate(report):
         return failures
     if len(groups[0]) != len(groups[1]):
         failures.append("baseline and candidate sample counts must match")
-    check_evidence(report, sum(map(len, groups)), failures)
+    check_evidence(report, sum(map(len, groups)), failures, candidate, expected_bridge)
 
     medians = {}
     for group, rows in zip(("baseline", "current"), groups, strict=True):
@@ -173,9 +175,9 @@ def exact_count(counts, key, expected, failures):
         failures.append(f"current.{key} must equal {expected}")
 
 
-def gate_overview(report):
+def gate_overview(report, candidate, expected_bridge):
     failures = []
-    check_evidence(report, 2, failures)
+    check_evidence(report, 2, failures, candidate, expected_bridge)
     if report.get("tokenizer") != "o200k_base":
         failures.append("Expected o200k_base response token counts")
     if report.get("compact_bridge") is not True:
@@ -221,9 +223,9 @@ def gate_overview(report):
     return failures
 
 
-def gate_snapshot(report):
+def gate_snapshot(report, candidate, expected_bridge):
     failures = []
-    check_evidence(report, 2, failures)
+    check_evidence(report, 2, failures, candidate, expected_bridge)
     snapshot = (
         object_at(report, "snapshot", failures) if "snapshot" in report else report
     )
@@ -266,12 +268,12 @@ def gate_snapshot(report):
     return failures
 
 
-def evaluate(report, scenario):
+def evaluate(report, scenario, candidate="0.8.0", expected_bridge=None):
     gates = {"plates": gate_plate, "overview": gate_overview, "snapshot": gate_snapshot}
     if scenario not in gates:
         raise ValueError("scenario must be plates, overview or snapshot")
     failures = (
-        gates[scenario](report)
+        gates[scenario](report, candidate, expected_bridge or candidate)
         if isinstance(report, dict)
         else ["report must be a JSON object"]
     )
@@ -284,7 +286,24 @@ def main():
     parser.add_argument(
         "--scenario", choices=("plates", "overview", "snapshot"), required=True
     )
+    parser.add_argument(
+        "--current",
+        action="store_true",
+        help="Check the current checkout instead of the frozen v0.8.0 archive",
+    )
+    parser.add_argument(
+        "--bridge-version",
+        choices=["0.8.0"],
+        help="Require a specific compatibility Bridge with --current",
+    )
     args = parser.parse_args()
+    if args.bridge_version and not args.current:
+        parser.error("Use --current for mixed-version compatibility checks")
+    candidate = "0.8.0"
+    if args.current:
+        from fusion_mcp import __version__
+
+        candidate = __version__
     try:
         report = json.loads(args.report.read_text(encoding="utf-8-sig"))
     except (OSError, ValueError) as exc:
@@ -294,7 +313,7 @@ def main():
             "scenario": args.scenario,
         }
     else:
-        result = evaluate(report, args.scenario)
+        result = evaluate(report, args.scenario, candidate, args.bridge_version)
     print(json.dumps(result, indent=2), flush=True)
     raise SystemExit(0 if result["passed"] else 1)
 

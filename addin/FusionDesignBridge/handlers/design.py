@@ -1,6 +1,7 @@
 """Associative references and assembly operations on Fusion's event thread."""
 
 from collections import defaultdict
+from time import perf_counter
 
 import adsk.core as c
 import adsk.fusion as f
@@ -208,22 +209,54 @@ def motion_link(ctx, a, p):
     return result(group.add(spec), p)
 
 
+def _children(root, target, boundaries):
+    # Resolve the exact path one level at a time without indexing unrelated trees.
+    level = root.occurrences
+    while target:
+        matches = [
+            o
+            for o in level
+            if o.fullPathName == target or target.startswith(o.fullPathName + "+")
+        ]
+        parent = unique(matches)
+        comp = parent.component
+        require(
+            (comp.partNumber or comp.name) not in boundaries,
+            "Cannot expand a purchase boundary",
+        )
+        level = list(parent.childOccurrences)
+        if parent.fullPathName == target:
+            require(level, "Expected a subassembly")
+            break
+    return level
+
+
 def bom(ctx, a, p):
-    # Copied external files can share component IDs. Compare actual definitions within each bucket.
-    buckets = defaultdict(list)
-    rows = []
-    skipped = []
-    # The internal audit sends declared purchase boundaries. Walk child proxies
-    # in assembly context and stop before accessing the purchased unit's tree.
+    start = perf_counter()
     boundaries = set(p.get("purchase_boundaries", []))
-    pending = list(ctx.root.occurrences if boundaries else ctx.root.allOccurrences)
+    target = p.get("subassembly")
+    depth = p.get("max_depth")
+    scoped = bool(boundaries or target or depth)
+    if scoped:
+        roots = _children(ctx.root, target, boundaries)
+    else:
+        roots = ctx.root.allOccurrences
+    pending = [(o, 1) for o in roots]
     pending.reverse()
+    ready = perf_counter()
+    buckets = defaultdict(list)
+    rows, skipped, truncated = [], [], []
+    visited = definitions = purchased_count = 0
+    materials_ms = 0.0
     while pending:
-        o = pending.pop()
+        o, level = pending.pop()
+        visited += 1
         comp = o.component
+        # IDs can be shared by copied external files. Check actual definitions.
         bucket = buckets[comp.id]
         row = next((entry for obj, entry in bucket if obj == comp), None)
         if row is None:
+            definitions += 1
             name, number = comp.name, comp.partNumber
             purchased = (number or name) in boundaries
             row = dict(
@@ -234,34 +267,62 @@ def bom(ctx, a, p):
                 assembly=not purchased and bool(comp.occurrences.count),
                 body_count=None if purchased else comp.bRepBodies.count,
             )
-            if (
-                p.get("materials")
-                and not purchased
-                and (not row["assembly"] or p.get("include_assemblies"))
-            ):
-                row["bodies"] = [
-                    dict(
-                        name=b.name,
-                        material=b.material.name if b.material else None,
-                        mass_kg=b.physicalProperties.mass if b.isSolid else None,
-                    )
-                    for b in comp.bRepBodies
-                ]
             bucket.append((comp, row))
+        if row["body_count"] is None:
+            purchased_count += 1
         if row["assembly"]:
-            if boundaries:
-                pending.extend(reversed(list(o.childOccurrences)))
+            if depth and level >= depth:
+                truncated.append(o.fullPathName)
+            elif scoped:
+                pending.extend(
+                    (child, level + 1) for child in reversed(list(o.childOccurrences))
+                )
             if not p.get("include_assemblies"):
                 if row["body_count"]:
                     skipped.append(o.fullPathName)
                 continue
         if not row["quantity"]:
-            rows.append(row)
+            rows.append((comp, row))
         row["quantity"] += 1
         row["paths"].append(o.fullPathName)
-    return {
-        "items": rows,
+
+    grouped = perf_counter()
+    # Page only after grouping so quantities never depend on the page size.
+    first = p.get("page_start", 0)
+    paged = "page_start" in p or "limit" in p
+    end = first + p.get("limit", 25) if paged else len(rows)
+    items = []
+    for comp, row in rows[first:end]:
+        if p.get("materials") and row["body_count"] is not None:
+            before = perf_counter()
+            row["bodies"] = [
+                dict(
+                    name=b.name,
+                    material=b.material.name if b.material else None,
+                    mass_kg=b.physicalProperties.mass if b.isSolid else None,
+                )
+                for b in comp.bRepBodies
+            ]
+            materials_ms += (perf_counter() - before) * 1000
+        items.append(row)
+    result = {
+        "items": items,
         "root_bodies": ctx.root.bRepBodies.count,
         "skipped_assemblies_with_bodies": skipped,
         "scope": "Occurrence counts by definition. Direct BRep bodies per unit only. Review materials, suppressed items and root bodies separately.",
     }
+    if scoped:
+        result.update(subassembly=target, truncated_assemblies=truncated)
+    if paged:
+        result.update(total=len(rows), next_start=end if end < len(rows) else None)
+    if p.get("diagnostics"):
+        result["diagnostics"] = dict(
+            visited=visited,
+            definitions=definitions,
+            purchased=purchased_count,
+            enumerate_ms=round((ready - start) * 1000, 3),
+            group_ms=round((grouped - ready) * 1000, 3),
+            materials_ms=round(materials_ms, 3),
+            total_ms=round((perf_counter() - start) * 1000, 3),
+        )
+    return result

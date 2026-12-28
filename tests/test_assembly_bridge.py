@@ -465,3 +465,34 @@ def test_close_clean_rejects_changes_and_wrong_file(sdk):
     doc.close.assert_not_called()
     assert data.project_asset(app, "close_clean", {"file_id": "source"})["closed"]
     doc.close.assert_called_once_with(False)
+
+
+def test_bom_partial_tree_and_definition_paging(sdk):
+    parent = occurrence(component("Module", 3), "M:1")
+    sub = occurrence(component("Gearbox", 2), "M:1+G:1")
+    bolt = component("Bolt")
+    parent.childOccurrences = Items(
+        [sub, occurrence(bolt, "M:1+B:1"), occurrence(bolt, "M:1+B:2")]
+    )
+    # No childOccurrences on sub. Exploring below the cap would fail.
+    root = NS(occurrences=Items([parent]), bRepBodies=Items())
+    ctx = NS(root=root)
+    params = dict(
+        subassembly="M:1",
+        max_depth=1,
+        diagnostics=True,
+        include_assemblies=True,
+        limit=1,
+    )
+    first = sdk.bom(ctx, "list", params)
+    assert first["next_start"] == 1 and first["total"] == 2
+    assert first["truncated_assemblies"] == ["M:1+G:1"]
+    assert first["diagnostics"]["visited"] == 3
+    assert first["diagnostics"]["definitions"] == 2
+    second = sdk.bom(ctx, "list", dict(params, page_start=1, materials=True))
+    assert second["next_start"] is None and second["items"][0]["quantity"] == 2
+    assert second["items"][0]["bodies"][0]["mass_kg"] == 0.25
+    with pytest.raises(ValueError):
+        sdk.bom(ctx, "list", dict(params, subassembly="M:10"))
+    with pytest.raises(ValueError, match="purchase boundary"):
+        sdk.bom(ctx, "list", dict(params, purchase_boundaries=["Module"]))
